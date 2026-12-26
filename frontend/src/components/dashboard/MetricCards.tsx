@@ -6,9 +6,15 @@ export type MetricCardItem = {
   hint?: string | null
 }
 
-export function MetricCards({ items }: { items: MetricCardItem[] }) {
+export function MetricCards({
+  items,
+  className,
+}: {
+  items: MetricCardItem[]
+  className?: string
+}) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className={className ?? "grid gap-3 sm:grid-cols-2 xl:grid-cols-4"}>
       {items.map((item) => (
         <Card key={item.label} size="sm">
           <CardHeader>

@@ -165,6 +165,43 @@ export function sortPullRequestsForReview<
   })
 }
 
+export function sortPullRequestsByReviewPlacement<
+  T extends Pick<PullRequest, "state" | "is_merged" | "updated_at_github" | "created_at_github"> & {
+    id?: string
+    mentorReview?: { status: boolean } | null
+  },
+>(
+  pullRequests: T[],
+  reviewedFirst: boolean,
+  heldReviewed: Record<string, boolean> = {},
+): T[] {
+  return [...pullRequests].sort((left, right) => {
+    const leftReviewed = reviewPlacementFlag(left, heldReviewed) ? 1 : 0
+    const rightReviewed = reviewPlacementFlag(right, heldReviewed) ? 1 : 0
+    if (leftReviewed !== rightReviewed) {
+      return reviewedFirst ? rightReviewed - leftReviewed : leftReviewed - rightReviewed
+    }
+    const leftOpen = classifyPullRequest(left) === "open" ? 0 : 1
+    const rightOpen = classifyPullRequest(right) === "open" ? 0 : 1
+    if (leftOpen !== rightOpen) {
+      return leftOpen - rightOpen
+    }
+    const leftTime = left.updated_at_github || left.created_at_github
+    const rightTime = right.updated_at_github || right.created_at_github
+    return rightTime.localeCompare(leftTime)
+  })
+}
+
+function reviewPlacementFlag(
+  pullRequest: { id?: string; mentorReview?: { status: boolean } | null },
+  heldReviewed: Record<string, boolean>,
+): boolean {
+  if (pullRequest.id && pullRequest.id in heldReviewed) {
+    return heldReviewed[pullRequest.id]
+  }
+  return isPullRequestReviewed(pullRequest.mentorReview)
+}
+
 export function reviewSummaryForOpenPullRequests(
   pullRequests: Array<Pick<PullRequest, "state" | "is_merged"> & { mentorReview?: { status: boolean } | null }>,
 ): MentorPrReviewSummary {

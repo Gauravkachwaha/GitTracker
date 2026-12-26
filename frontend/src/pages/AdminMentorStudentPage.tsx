@@ -151,6 +151,7 @@ export function AdminMentorStudentPage() {
       <MentorPullRequestList
         pullRequests={workspace.pullRequests}
         canReview={false}
+        reviewedFirst
         organizationId={workspace.organizationId === ALL_ORG_ACTIVITY ? undefined : workspace.organizationId}
       />
       <MentorGoalsSection

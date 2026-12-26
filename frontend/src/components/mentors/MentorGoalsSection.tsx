@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react"
 
+import { FilterSelect } from "@/components/filters/FilterSelect"
 import { EmptyState } from "@/components/layout/EmptyState"
 import { ConfirmDialog } from "@/components/mentors/ConfirmDialog"
 import { MentorGoalFormDialog, type MentorGoalFormValues } from "@/components/mentors/MentorGoalFormDialog"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatUtcDate, formatUtcDateTime } from "@/lib/dates"
 import {
   GOAL_STATUS_OPTIONS,
@@ -21,6 +23,12 @@ import {
   updateMentorStudentGoal,
 } from "@/services/mentor-mentoring"
 import type { MentorGoalStatus, MentorStudentGoal } from "@/types/database"
+
+const STATUS_FILTERS: Array<{ value: GoalStatusFilter; label: string }> = [
+  { value: "all", label: "All goals" },
+  ...GOAL_STATUS_OPTIONS,
+]
+const BOARD_PREVIEW_COUNT = 3
 
 function statusBadgeVariant(status: MentorGoalStatus): "default" | "secondary" | "outline" {
   if (status === "completed") {
@@ -58,8 +66,10 @@ export function MentorGoalsSection({
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
 
   const visible = useMemo(() => filterGoalsByStatus(goals, filter), [filter, goals])
+  const shown = expanded ? visible : visible.slice(0, BOARD_PREVIEW_COUNT)
 
   async function handleSave(values: MentorGoalFormValues) {
     setSaving(true)
@@ -127,23 +137,31 @@ export function MentorGoalsSection({
 
   return (
     <section id={sectionId} className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Goals</h3>
-          <p className="text-sm text-muted-foreground">Next steps for this student, with status, priority, and optional deadlines.</p>
-        </div>
-        {canEdit ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setEditing(null)
-              setFormError(null)
-              setFormOpen(true)
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <h3 className="text-lg font-semibold">Goals</h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <FilterSelect
+            label="Status"
+            value={filter}
+            options={STATUS_FILTERS}
+            onChange={(value) => {
+              setFilter(value as GoalStatusFilter)
+              setExpanded(false)
             }}
-          >
-            Add goal
-          </Button>
-        ) : null}
+          />
+          {canEdit ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setEditing(null)
+                setFormError(null)
+                setFormOpen(true)
+              }}
+            >
+              Add goal
+            </Button>
+          ) : null}
+        </div>
       </div>
       {notice ? (
         <Alert>
@@ -157,27 +175,6 @@ export function MentorGoalsSection({
           <AlertDescription>{actionError}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={filter === "all" ? "default" : "outline"}
-          onClick={() => setFilter("all")}
-        >
-          All
-        </Button>
-        {GOAL_STATUS_OPTIONS.map((option) => (
-          <Button
-            key={option.value}
-            type="button"
-            size="sm"
-            variant={filter === option.value ? "default" : "outline"}
-            onClick={() => setFilter(option.value)}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
       {visible.length === 0 ? (
         <EmptyState
           title="No goals yet"
@@ -188,60 +185,86 @@ export function MentorGoalsSection({
           }
         />
       ) : (
-        <ul className="space-y-3">
-          {visible.map((goal) => {
+        <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {shown.map((goal) => {
             const overdue = isGoalOverdue(goal)
             return (
-              <li key={goal.id} className="rounded-lg border p-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{goal.title}</p>
-                      <Badge variant={statusBadgeVariant(goal.status)}>{goalStatusLabel(goal.status)}</Badge>
-                      <Badge variant={goal.priority === "high" ? "destructive" : "outline"}>
-                        {goalPriorityLabel(goal.priority)}
-                      </Badge>
-                      {overdue ? <Badge variant="destructive">Overdue</Badge> : null}
-                    </div>
-                    {goal.description ? <p className="text-sm text-muted-foreground">{goal.description}</p> : null}
-                    <p className="text-xs text-muted-foreground">
-                      Due {formatUtcDate(goal.due_date)}
-                      {goal.completed_at ? ` · Completed ${formatUtcDateTime(goal.completed_at)}` : ""}
-                    </p>
+              <Card
+                key={goal.id}
+                className={`flex min-h-56 flex-col sm:aspect-square ${
+                  goal.status === "completed" ? "bg-emerald-500/10" : overdue ? "bg-destructive/5" : ""
+                }`}
+              >
+                <CardHeader className="gap-2">
+                  <CardTitle className="line-clamp-2">{goal.title}</CardTitle>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge variant={statusBadgeVariant(goal.status)}>{goalStatusLabel(goal.status)}</Badge>
+                    <Badge variant={goal.priority === "high" ? "destructive" : "outline"}>
+                      {goalPriorityLabel(goal.priority)}
+                    </Badge>
+                    {overdue ? <Badge variant="destructive">Overdue</Badge> : null}
                   </div>
-                  {canEdit ? (
-                    <div className="flex flex-wrap gap-2">
-                      {goal.status !== "completed" ? (
-                        <Button type="button" size="sm" variant="outline" onClick={() => void handleStatusChange(goal, "completed")}>
-                          Mark completed
-                        </Button>
-                      ) : (
-                        <Button type="button" size="sm" variant="outline" onClick={() => void handleStatusChange(goal, "in_progress")}>
-                          Reopen
-                        </Button>
-                      )}
+                </CardHeader>
+                <CardContent className="min-h-0 flex-1 overflow-y-auto">
+                  {goal.description ? (
+                    <p className="text-sm text-muted-foreground">{goal.description}</p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">No description.</p>
+                  )}
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Due {formatUtcDate(goal.due_date)}
+                    {goal.completed_at ? ` · Completed ${formatUtcDateTime(goal.completed_at)}` : ""}
+                  </p>
+                </CardContent>
+                {canEdit ? (
+                  <CardFooter className="mt-auto flex flex-wrap gap-2 bg-transparent">
+                    {goal.status !== "completed" ? (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          setEditing(goal)
-                          setFormError(null)
-                          setFormOpen(true)
-                        }}
+                        onClick={() => void handleStatusChange(goal, "completed")}
                       >
-                        Edit
+                        Mark completed
                       </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget(goal)}>
-                        Delete
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleStatusChange(goal, "in_progress")}
+                      >
+                        Reopen
                       </Button>
-                    </div>
-                  ) : null}
-                </div>
-              </li>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditing(goal)
+                        setFormError(null)
+                        setFormOpen(true)
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget(goal)}>
+                      Delete
+                    </Button>
+                  </CardFooter>
+                ) : null}
+              </Card>
             )
           })}
-        </ul>
+        </div>
+        {visible.length > BOARD_PREVIEW_COUNT ? (
+          <Button type="button" variant="outline" onClick={() => setExpanded((current) => !current)}>
+            {expanded ? "Show less" : "Expand"}
+          </Button>
+        ) : null}
+        </div>
       )}
       <MentorGoalFormDialog
         open={formOpen}

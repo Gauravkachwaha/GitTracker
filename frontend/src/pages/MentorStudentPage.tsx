@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link, useLocation, useParams } from "react-router-dom"
 
 import { EmptyState } from "@/components/layout/EmptyState"
@@ -15,7 +15,16 @@ import { MentorStudentOverview } from "@/components/mentors/MentorStudentOvervie
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/auth-context"
 import { useAsync } from "@/hooks/useAsync"
-import { loadMentorOrganizationStudentWorkspace } from "@/services/mentor-organization-workspace"
+import {
+  ALL_ORG_ACTIVITY,
+  selectAdminMentorStudentWorkspace,
+  sortAdminMentorStudentWorkspaces,
+  type AdminMentorStudentWorkspace,
+} from "@/lib/admin-mentor-student-activity"
+import {
+  loadAdminMentorStudentActivity,
+  loadMentorOrganizationStudentWorkspace,
+} from "@/services/mentor-organization-workspace"
 import { mentorStudentDisplayName } from "@/services/mentors"
 
 const SECTIONS = [
@@ -27,24 +36,65 @@ const SECTIONS = [
   { href: "#contributions", label: "Contributions" },
 ]
 
+function asAdminWorkspace(
+  workspace: Awaited<ReturnType<typeof loadMentorOrganizationStudentWorkspace>>,
+): AdminMentorStudentWorkspace | null {
+  if (!workspace?.organizationId) {
+    return null
+  }
+  return {
+    ...workspace,
+    organizationId: workspace.organizationId,
+    organizationName: workspace.organizationName ?? "this organization",
+  }
+}
+
 export function MentorStudentPage() {
   const { studentId, organizationId } = useParams()
   const location = useLocation()
   const { mentor } = useAuth()
-  const mentorName = mentor?.full_name?.trim() || "Mentor"
+  const mentorName = mentor?.full_name?.trim() || "this mentor"
+  const [scope, setScope] = useState(organizationId ?? ALL_ORG_ACTIVITY)
   const state = useAsync(async () => {
-    if (!studentId || !organizationId || !mentor?.id) {
+    if (!studentId || !mentor?.id) {
       return null
     }
-    return loadMentorOrganizationStudentWorkspace(studentId, mentor.id, organizationId)
-  }, `${studentId ?? "mentor-student"}:${organizationId ?? "org"}:${mentor?.id ?? "none"}`)
+    if (organizationId) {
+      const workspace = asAdminWorkspace(
+        await loadMentorOrganizationStudentWorkspace(studentId, mentor.id, organizationId),
+      )
+      return { workspaces: workspace ? [workspace] : [], scoped: true }
+    }
+    return {
+      workspaces: sortAdminMentorStudentWorkspaces(await loadAdminMentorStudentActivity(mentor.id, studentId)),
+      scoped: false,
+    }
+  }, `${studentId ?? "mentor-student"}:${organizationId ?? "all"}:${mentor?.id ?? "none"}`)
+
+  const workspaces = useMemo(() => state.data?.workspaces ?? [], [state.data])
+  const scoped = Boolean(state.data?.scoped)
+  const selectedScope =
+    scoped && organizationId
+      ? organizationId
+      : scope === ALL_ORG_ACTIVITY || workspaces.some((item) => item.organizationId === scope)
+        ? scope
+        : ALL_ORG_ACTIVITY
+  const workspace = useMemo(() => {
+    if (workspaces.length === 0) {
+      return null
+    }
+    if (scoped) {
+      return workspaces[0] ?? null
+    }
+    return selectAdminMentorStudentWorkspace(workspaces, selectedScope)
+  }, [scoped, selectedScope, workspaces])
 
   useEffect(() => {
-    if (state.status !== "success" || !location.hash) {
+    if (!organizationId || state.status !== "success" || !location.hash) {
       return
     }
     document.querySelector(location.hash)?.scrollIntoView({ block: "start" })
-  }, [location.hash, state.status])
+  }, [location.hash, organizationId, state.status])
 
   if (state.status === "loading") {
     return <LoadingBlock rows={8} />
@@ -59,7 +109,7 @@ export function MentorStudentPage() {
     )
   }
 
-  if (!state.data) {
+  if (!workspace) {
     return (
       <div className="space-y-4">
         <Button variant="outline" asChild>
@@ -73,73 +123,114 @@ export function MentorStudentPage() {
     )
   }
 
-  const displayName = mentorStudentDisplayName(state.data.student)
+  const displayName = mentorStudentDisplayName(workspace.student)
+  const showOrgFilters = !scoped && workspaces.length > 1
+  const canWrite = workspace.organizationId !== ALL_ORG_ACTIVITY
+  const writeOrganizationId = canWrite ? workspace.organizationId : undefined
+  const fromMyStudents = !scoped
 
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <PageHeader
           title={displayName}
-          description={`Student profile for ${state.data.organizationName || "this organization"}, with activity, pull request reviews, goals, and notes.`}
+          description={
+            fromMyStudents
+              ? `${mentorName}'s mentoring activity with this student.`
+              : `Student profile for ${workspace.organizationName || "this organization"}, with activity, pull request reviews, goals, and notes.`
+          }
         />
         <Button variant="outline" asChild>
           <Link to="/mentor/students">Back to My Students</Link>
         </Button>
       </div>
 
-      <nav className="flex flex-wrap gap-2">
-        {SECTIONS.map((section) => (
-          <Button key={section.href} variant="outline" size="sm" asChild>
-            <a href={section.href}>{section.label}</a>
+      {showOrgFilters ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={selectedScope === ALL_ORG_ACTIVITY ? "default" : "outline"}
+            onClick={() => setScope(ALL_ORG_ACTIVITY)}
+          >
+            All org activity
           </Button>
-        ))}
-      </nav>
+          {workspaces.map((item) => (
+            <Button
+              key={item.organizationId}
+              type="button"
+              size="sm"
+              variant={selectedScope === item.organizationId ? "default" : "outline"}
+              onClick={() => setScope(item.organizationId)}
+            >
+              {item.organizationName || "Organization"}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      {fromMyStudents ? null : (
+        <nav className="flex flex-wrap gap-2">
+          {SECTIONS.map((section) => (
+            <Button key={section.href} variant="outline" size="sm" asChild>
+              <a href={section.href}>{section.label}</a>
+            </Button>
+          ))}
+        </nav>
+      )}
 
       <MentorStudentOverview
-        student={state.data.student}
-        stats={state.data.stats}
-        organizationName={state.data.organizationName || "this organization"}
+        student={workspace.student}
+        stats={workspace.stats}
+        organizationName={workspace.organizationName || "this organization"}
+        mentorName={
+          showOrgFilters && selectedScope === ALL_ORG_ACTIVITY
+            ? mentorName
+            : undefined
+        }
       />
       <section className="space-y-3">
         <div>
           <h3 className="text-lg font-semibold">Mentoring summary</h3>
           <p className="text-sm text-muted-foreground">
-            Counts from this mentor's notes, goals, and pull request reviews in {state.data.organizationName || "this organization"}. These totals do not score student performance.
+            Counts from this mentor's notes, goals, and pull request reviews in{" "}
+            {workspace.organizationName || "this organization"}.
+            {fromMyStudents ? null : " These totals do not score student performance."}
           </p>
         </div>
         <MentorMentoringSummary
-          summary={state.data.mentoringSummary}
-          pullRequests={state.data.pullRequests}
+          summary={workspace.mentoringSummary}
+          pullRequests={workspace.pullRequests}
         />
       </section>
-      <MentorOrganizationActivity organizations={state.data.organizations} />
+      <MentorOrganizationActivity organizations={workspace.organizations} />
       <MentorPullRequestList
-        pullRequests={state.data.pullRequests}
-        canReview
-        organizationId={state.data.organizationId}
+        pullRequests={workspace.pullRequests}
+        canReview={canWrite}
+        organizationId={writeOrganizationId}
       />
       <MentorGoalsSection
-        goals={state.data.goals}
+        goals={workspace.goals}
         mentorId={mentor?.id ?? ""}
-        studentId={state.data.student.id}
-        organizationId={state.data.organizationId}
-        canEdit
+        studentId={workspace.student.id}
+        organizationId={writeOrganizationId}
+        canEdit={canWrite}
         onChanged={state.reload}
       />
       <MentorMentoringHistory
-        notes={state.data.notes}
+        notes={workspace.notes}
         mentorId={mentor?.id ?? ""}
-        studentId={state.data.student.id}
-        organizationId={state.data.organizationId}
+        studentId={workspace.student.id}
+        organizationId={writeOrganizationId}
         authorName={mentorName}
-        canEdit
+        canEdit={canWrite}
         onChanged={state.reload}
       />
       <MentorContributions
-        stats={state.data.stats}
-        issues={state.data.issues}
-        commits={state.data.commits}
-        recentActivity={state.data.recentActivity}
+        stats={workspace.stats}
+        issues={workspace.issues}
+        commits={workspace.commits}
+        recentActivity={workspace.recentActivity}
       />
     </div>
   )

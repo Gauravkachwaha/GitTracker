@@ -10,6 +10,7 @@ import {
   reviewedPullRequestCount,
   reviewSummaryForOpenPullRequests,
   sortPullRequestsByRecentActivity,
+  sortPullRequestsByReviewPlacement,
   sortPullRequestsForReview,
   studentContributionStats,
 } from "@/lib/mentor-workspace"
@@ -260,6 +261,16 @@ describe("mentor workspace aggregation", () => {
     expect(filterPullRequestsByReviewStatus(rows, "awaiting").map((row) => row.id)).toEqual([
       "closed",
       "pending-open",
+    ])
+    expect(sortPullRequestsByReviewPlacement(rows, false).map((row) => row.id)).toEqual([
+      "pending-open",
+      "closed",
+      "reviewed-open",
+    ])
+    expect(sortPullRequestsByReviewPlacement(rows, true).map((row) => row.id)).toEqual([
+      "reviewed-open",
+      "pending-open",
+      "closed",
     ])
   })
 

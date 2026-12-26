@@ -34,6 +34,10 @@ describe("MentorMentoringHistory", () => {
     vi.mocked(createMentorStudentNote).mockReset()
     vi.mocked(updateMentorStudentNote).mockReset()
     vi.mocked(deleteMentorStudentNote).mockReset()
+    HTMLElement.prototype.hasPointerCapture = () => false
+    HTMLElement.prototype.setPointerCapture = () => {}
+    HTMLElement.prototype.releasePointerCapture = () => {}
+    HTMLElement.prototype.scrollIntoView = () => {}
   })
 
   it("shows the empty state and newest notes first", () => {
@@ -95,7 +99,8 @@ describe("MentorMentoringHistory", () => {
       />,
     )
 
-    await userEvent.click(screen.getByRole("button", { name: "Meeting Notes" }))
+    await userEvent.click(screen.getByRole("combobox", { name: "Category" }))
+    await userEvent.click(await screen.findByRole("option", { name: "Meeting Notes" }))
     expect(screen.getByText("Weekly check-in")).toBeInTheDocument()
     expect(screen.queryByText("General note")).not.toBeInTheDocument()
 
@@ -112,5 +117,32 @@ describe("MentorMentoringHistory", () => {
       content: "Follow up on the first pull request.",
     })
     expect(onChanged).toHaveBeenCalled()
+  })
+
+  it("shows three notes until Expand is clicked", async () => {
+    render(
+      <MentorMentoringHistory
+        notes={[
+          note({ id: "one", title: "Note one", created_at: "2026-12-22T10:00:00.000Z" }),
+          note({ id: "two", title: "Note two", created_at: "2026-12-21T10:00:00.000Z" }),
+          note({ id: "three", title: "Note three", created_at: "2026-12-20T10:00:00.000Z" }),
+          note({ id: "four", title: "Note four", created_at: "2026-12-19T10:00:00.000Z" }),
+        ]}
+        mentorId="mentor-1"
+        studentId="student-1"
+        organizationId="org-1"
+        authorName="Priya Shah"
+      />,
+    )
+
+    expect(screen.getByText("Note one")).toBeInTheDocument()
+    expect(screen.getByText("Note three")).toBeInTheDocument()
+    expect(screen.queryByText("Note four")).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Expand" }))
+    expect(screen.getByText("Note four")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Show less" }))
+    expect(screen.queryByText("Note four")).not.toBeInTheDocument()
   })
 })

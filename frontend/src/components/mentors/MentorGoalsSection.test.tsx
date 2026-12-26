@@ -34,6 +34,10 @@ describe("MentorGoalsSection", () => {
   beforeEach(() => {
     vi.mocked(createMentorStudentGoal).mockReset()
     vi.mocked(updateMentorStudentGoal).mockReset()
+    HTMLElement.prototype.hasPointerCapture = () => false
+    HTMLElement.prototype.setPointerCapture = () => {}
+    HTMLElement.prototype.releasePointerCapture = () => {}
+    HTMLElement.prototype.scrollIntoView = () => {}
   })
 
   it("shows overdue goals and filters by status", async () => {
@@ -59,7 +63,8 @@ describe("MentorGoalsSection", () => {
     expect(screen.getByText("Overdue")).toBeInTheDocument()
     expect(screen.getByText(/Completed 2026-12-20 10:00 UTC/)).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("button", { name: "Completed" }))
+    await userEvent.click(screen.getByRole("combobox", { name: "Status" }))
+    await userEvent.click(await screen.findByRole("option", { name: "Completed" }))
     expect(screen.getByText("Open the first pull request")).toBeInTheDocument()
     expect(screen.queryByText("Open a second pull request")).not.toBeInTheDocument()
   })
@@ -105,5 +110,31 @@ describe("MentorGoalsSection", () => {
       />,
     )
     expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument()
+  })
+
+  it("shows three goals until Expand is clicked", async () => {
+    render(
+      <MentorGoalsSection
+        goals={[
+          goal({ id: "one", title: "Goal one", status: "pending" }),
+          goal({ id: "two", title: "Goal two", status: "pending" }),
+          goal({ id: "three", title: "Goal three", status: "pending" }),
+          goal({ id: "four", title: "Goal four", status: "pending" }),
+        ]}
+        mentorId="mentor-1"
+        studentId="student-1"
+        organizationId="org-1"
+      />,
+    )
+
+    expect(screen.getByText("Goal one")).toBeInTheDocument()
+    expect(screen.getByText("Goal three")).toBeInTheDocument()
+    expect(screen.queryByText("Goal four")).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Expand" }))
+    expect(screen.getByText("Goal four")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Show less" }))
+    expect(screen.queryByText("Goal four")).not.toBeInTheDocument()
   })
 })

@@ -92,6 +92,7 @@ export default function App() {
                   }
                 />
                 <Route path="/mentor/students" element={<MentorHomePage />} />
+                <Route path="/mentor/students/:studentId" element={<MentorStudentPage />} />
                 <Route path="/mentor/organizations" element={<OrganizationsPage mentorView />} />
                 <Route
                   path="/mentor/organizations/:organizationId"

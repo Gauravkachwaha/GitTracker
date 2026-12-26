@@ -17,13 +17,7 @@ export function MentorOrganizationActivity({
 }) {
   return (
     <section id="organizations" className="space-y-4">
-      <div>
-        <h3 className="text-lg font-semibold">Organizations and repositories</h3>
-        <p className="text-sm text-muted-foreground">
-          GSoC organisations use the registered repository mapping and verified owners. Other GitHub
-          owners are listed separately.
-        </p>
-      </div>
+      <h3 className="text-lg font-semibold">Organizations and repositories</h3>
       {organizations.length === 0 ? (
         <EmptyState
           title="No organizations yet"

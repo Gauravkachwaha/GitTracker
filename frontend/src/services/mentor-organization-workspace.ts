@@ -411,6 +411,10 @@ export function organizationStudentPath(organizationId: string, studentId: strin
   return `/mentor/organizations/${organizationId}/students/${studentId}`
 }
 
+export function mentorStudentPath(studentId: string): string {
+  return `/mentor/students/${studentId}`
+}
+
 export async function loadAdminMentorStudentActivity(
   mentorId: string,
   studentId: string,
@@ -477,6 +481,42 @@ export function uniqueAdminMentorStudents(
       }
       if (!current.organizationNames.includes(organization.organizationName)) {
         current.organizationNames.push(organization.organizationName)
+      }
+      current.openPullRequests += student.openPullRequests
+      current.mergedPullRequests += student.mergedPullRequests
+      if (
+        student.lastActivityAt &&
+        (!current.lastActivityAt || student.lastActivityAt > current.lastActivityAt)
+      ) {
+        current.lastActivityAt = student.lastActivityAt
+      }
+    }
+  }
+  return [...students.values()].sort((left, right) => left.studentName.localeCompare(right.studentName))
+}
+
+export function uniqueMentorStudentsFromGroups(
+  groups: MentorOrganizationGroup[],
+): AdminMentorStudentCard[] {
+  const students = new Map<string, AdminMentorStudentCard>()
+  for (const group of groups) {
+    for (const student of group.students) {
+      const current = students.get(student.id)
+      if (!current) {
+        students.set(student.id, {
+          studentId: student.id,
+          studentName: mentorStudentDisplayName(student),
+          githubUsername: student.github_username,
+          avatarUrl: student.avatar_url,
+          organizationNames: [group.organizationName],
+          openPullRequests: student.openPullRequests,
+          mergedPullRequests: student.mergedPullRequests,
+          lastActivityAt: student.lastActivityAt,
+        })
+        continue
+      }
+      if (!current.organizationNames.includes(group.organizationName)) {
+        current.organizationNames.push(group.organizationName)
       }
       current.openPullRequests += student.openPullRequests
       current.mergedPullRequests += student.mergedPullRequests

@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react"
 
+import { FilterSelect } from "@/components/filters/FilterSelect"
 import { EmptyState } from "@/components/layout/EmptyState"
 import { ConfirmDialog } from "@/components/mentors/ConfirmDialog"
 import { MentorNoteFormDialog, type MentorNoteFormValues } from "@/components/mentors/MentorNoteFormDialog"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatUtcDateTime } from "@/lib/dates"
 import {
   NOTE_TYPE_OPTIONS,
@@ -20,6 +22,12 @@ import {
   updateMentorStudentNote,
 } from "@/services/mentor-mentoring"
 import type { MentorStudentNote } from "@/types/database"
+
+const CATEGORY_FILTERS: Array<{ value: NoteTypeFilter; label: string }> = [
+  { value: "all", label: "All notes" },
+  ...NOTE_TYPE_OPTIONS,
+]
+const BOARD_PREVIEW_COUNT = 3
 
 export function MentorMentoringHistory({
   notes,
@@ -49,11 +57,13 @@ export function MentorMentoringHistory({
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
 
   const visible = useMemo(
     () => sortNotesNewestFirst(filterNotesByType(notes, filter)),
     [filter, notes],
   )
+  const shown = expanded ? visible : visible.slice(0, BOARD_PREVIEW_COUNT)
 
   async function handleSave(values: MentorNoteFormValues) {
     setSaving(true)
@@ -104,25 +114,31 @@ export function MentorMentoringHistory({
 
   return (
     <section id={sectionId} className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Mentoring History</h3>
-          <p className="text-sm text-muted-foreground">
-            Chronological remarks, meeting notes, and progress observations. Newest entries appear first.
-          </p>
-        </div>
-        {canEdit ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setEditing(null)
-              setFormError(null)
-              setFormOpen(true)
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <h3 className="text-lg font-semibold">Mentoring History</h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <FilterSelect
+            label="Category"
+            value={filter}
+            options={CATEGORY_FILTERS}
+            onChange={(value) => {
+              setFilter(value as NoteTypeFilter)
+              setExpanded(false)
             }}
-          >
-            Add remark
-          </Button>
-        ) : null}
+          />
+          {canEdit ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setEditing(null)
+                setFormError(null)
+                setFormOpen(true)
+              }}
+            >
+              Add remark
+            </Button>
+          ) : null}
+        </div>
       </div>
       {notice ? (
         <Alert>
@@ -136,27 +152,6 @@ export function MentorMentoringHistory({
           <AlertDescription>{actionError}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={filter === "all" ? "default" : "outline"}
-          onClick={() => setFilter("all")}
-        >
-          All
-        </Button>
-        {NOTE_TYPE_OPTIONS.map((option) => (
-          <Button
-            key={option.value}
-            type="button"
-            size="sm"
-            variant={filter === option.value ? "default" : "outline"}
-            onClick={() => setFilter(option.value)}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
       {visible.length === 0 ? (
         <EmptyState
           title="No mentoring notes yet"
@@ -167,43 +162,50 @@ export function MentorMentoringHistory({
           }
         />
       ) : (
-        <ol className="space-y-3">
-          {visible.map((note) => (
-            <li key={note.id} className="rounded-lg border p-3">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium">{note.title || noteTypeLabel(note.note_type)}</p>
-                    <Badge variant="secondary">{noteTypeLabel(note.note_type)}</Badge>
-                  </div>
+        <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {shown.map((note) => (
+            <Card key={note.id} className="flex min-h-56 flex-col sm:aspect-square">
+              <CardHeader className="gap-2">
+                <CardTitle className="line-clamp-2">{note.title || noteTypeLabel(note.note_type)}</CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">{noteTypeLabel(note.note_type)}</Badge>
                   <p className="text-xs text-muted-foreground">
                     {formatUtcDateTime(note.created_at)} · {authorName}
                   </p>
                 </div>
-                {canEdit ? (
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setEditing(note)
-                        setFormError(null)
-                        setFormOpen(true)
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget(note)}>
-                      Delete
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-              <p className="mt-2 whitespace-pre-wrap text-sm">{note.content}</p>
-            </li>
+              </CardHeader>
+              <CardContent className="min-h-0 flex-1 overflow-y-auto">
+                <p className="whitespace-pre-wrap text-sm">{note.content}</p>
+              </CardContent>
+              {canEdit ? (
+                <CardFooter className="mt-auto flex gap-2 bg-transparent">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(note)
+                      setFormError(null)
+                      setFormOpen(true)
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget(note)}>
+                    Delete
+                  </Button>
+                </CardFooter>
+              ) : null}
+            </Card>
           ))}
-        </ol>
+        </div>
+        {visible.length > BOARD_PREVIEW_COUNT ? (
+          <Button type="button" variant="outline" onClick={() => setExpanded((current) => !current)}>
+            {expanded ? "Show less" : "Expand"}
+          </Button>
+        ) : null}
+        </div>
       )}
       <MentorNoteFormDialog
         open={formOpen}
