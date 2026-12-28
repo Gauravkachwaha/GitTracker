@@ -3,6 +3,7 @@ export type MentorMeetingStatus = "scheduled" | "completed" | "cancelled"
 export type MentorMeetingSyncStatus = "not_connected" | "pending" | "synced" | "failed" | "manual"
 
 export const ALL_MEETING_ORGS = "all"
+export const NO_MEETING_ORG = "none"
 
 export type MentorMeeting = {
   id: string
@@ -46,5 +47,7 @@ export type CalendarStudentOption = {
   studentId: string
   studentName: string
   githubUsername: string
+  additional?: boolean
+  organizationStudent?: boolean
   organizations: Array<{ organizationId: string; organizationName: string }>
 }

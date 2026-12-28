@@ -12,6 +12,11 @@ import {
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import type { TrendPoint } from "@/lib/charts"
+import { formatUtcDate } from "@/lib/dates"
+
+function formatChartDate(value: ReactNode): string {
+  return formatUtcDate(value == null ? null : String(value))
+}
 
 const COLORS = {
   activity: "#2563eb",
@@ -57,9 +62,9 @@ export function TrendCharts({ data }: TrendChartsProps) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} />
+            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} tickFormatter={formatChartDate} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <Tooltip />
+            <Tooltip labelFormatter={formatChartDate} />
             <Line type="monotone" dataKey="activity" name="Activity" stroke={COLORS.activity} dot={false} />
           </LineChart>
         </ResponsiveContainer>
@@ -71,9 +76,9 @@ export function TrendCharts({ data }: TrendChartsProps) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} />
+            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} tickFormatter={formatChartDate} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <Tooltip />
+            <Tooltip labelFormatter={formatChartDate} />
             <Legend />
             <Line type="monotone" dataKey="prsCreated" name="Created" stroke={COLORS.created} dot={false} />
             <Line type="monotone" dataKey="prsMerged" name="Merged" stroke={COLORS.merged} dot={false} />
@@ -87,9 +92,9 @@ export function TrendCharts({ data }: TrendChartsProps) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} />
+            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} tickFormatter={formatChartDate} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <Tooltip />
+            <Tooltip labelFormatter={formatChartDate} />
             <Legend />
             <Line
               type="monotone"
@@ -112,9 +117,9 @@ export function TrendCharts({ data }: TrendChartsProps) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} />
+            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} tickFormatter={formatChartDate} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <Tooltip />
+            <Tooltip labelFormatter={formatChartDate} />
             <Line type="monotone" dataKey="commits" name="Commits" stroke={COLORS.commits} dot={false} />
           </LineChart>
         </ResponsiveContainer>
@@ -123,9 +128,9 @@ export function TrendCharts({ data }: TrendChartsProps) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} />
+            <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} tickFormatter={formatChartDate} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <Tooltip />
+            <Tooltip labelFormatter={formatChartDate} />
             <Line
               type="monotone"
               dataKey="reviewsGiven"

@@ -34,24 +34,38 @@ async function attachMeetingDetails(meetings: MentorMeeting[], mentorId: string)
   const allOrgsStudentIds = [
     ...new Set(meetings.filter((meeting) => !meeting.organization_id).map((meeting) => meeting.student_id)),
   ]
-  const [{ data: students, error: studentError }, { data: organizations, error: organizationError }, membership] =
-    await Promise.all([
-      client.from("students").select("id, full_name, github_username, github_name").in("id", studentIds),
-      organizationIds.length === 0
-        ? Promise.resolve({ data: [], error: null })
-        : client.from("gsoc_organizations").select("id, name").in("id", organizationIds),
-      allOrgsStudentIds.length === 0
-        ? Promise.resolve([] as StudentOrganizationNameRow[])
-        : fetchAllRowsForIdChunks<StudentOrganizationNameRow>(allOrgsStudentIds, (chunk, from, to) =>
-            client
-              .from("mentor_organization_students")
-              .select("student_id, organization_name")
-              .eq("mentor_id", mentorId)
-              .in("student_id", chunk)
-              .order("organization_name")
-              .range(from, to),
-          ),
-    ])
+  const [
+    { data: students, error: studentError },
+    { data: organizations, error: organizationError },
+    membership,
+    additionalRelationships,
+  ] = await Promise.all([
+    client.from("students").select("id, full_name, github_username, github_name").in("id", studentIds),
+    organizationIds.length === 0
+      ? Promise.resolve({ data: [], error: null })
+      : client.from("gsoc_organizations").select("id, name").in("id", organizationIds),
+    allOrgsStudentIds.length === 0
+      ? Promise.resolve([] as StudentOrganizationNameRow[])
+      : fetchAllRowsForIdChunks<StudentOrganizationNameRow>(allOrgsStudentIds, (chunk, from, to) =>
+          client
+            .from("mentor_organization_students")
+            .select("student_id, organization_name")
+            .eq("mentor_id", mentorId)
+            .in("student_id", chunk)
+            .order("organization_name")
+            .range(from, to),
+        ),
+    allOrgsStudentIds.length === 0
+      ? Promise.resolve([] as Array<{ student_id: string }>)
+      : fetchAllRows<{ student_id: string }>((from, to) =>
+          client
+            .from("mentor_additional_students")
+            .select("student_id")
+            .eq("mentor_id", mentorId)
+            .eq("is_active", true)
+            .range(from, to),
+        ),
+  ])
   if (studentError) {
     throw new Error(studentError.message)
   }
@@ -73,16 +87,22 @@ async function attachMeetingDetails(meetings: MentorMeeting[], mentorId: string)
     }
     studentOrganizationNames.set(row.student_id, current)
   }
+  const additionalStudentIds = new Set(additionalRelationships.map((row) => row.student_id))
 
   return meetings.map((meeting) => {
     const student = studentsById.get(meeting.student_id)
+    const organizationNames = studentOrganizationNames.get(meeting.student_id) ?? []
     return {
       ...meeting,
       studentName: student ? mentorStudentDisplayName(student) : "Student",
       githubUsername: student?.github_username ?? "",
       organizationName: meeting.organization_id
         ? (organizationsById.get(meeting.organization_id) ?? "Organization")
-        : allOrgsMeetingOrganizationName(studentOrganizationNames.get(meeting.student_id) ?? []),
+        : organizationNames.length > 0
+          ? allOrgsMeetingOrganizationName(organizationNames)
+          : additionalStudentIds.has(meeting.student_id)
+            ? "Additional student"
+            : "All orgs",
     }
   })
 }
@@ -98,6 +118,22 @@ export async function listMentorMeetings(mentorId: string): Promise<MentorMeetin
       .range(from, to),
   )
   return attachMeetingDetails(meetings, mentorId)
+}
+
+export async function listMentorStudentMeetings(
+  mentorId: string,
+  studentId: string,
+): Promise<MentorMeeting[]> {
+  const client = requireSupabase()
+  return fetchAllRows<MentorMeeting>((from, to) =>
+    client
+      .from("mentor_meetings")
+      .select(MEETING_SELECT)
+      .eq("mentor_id", mentorId)
+      .eq("student_id", studentId)
+      .order("start_at", { ascending: false })
+      .range(from, to),
+  )
 }
 
 export async function listMeetingEvents(meetingId: string): Promise<MentorMeetingEvent[]> {
@@ -224,6 +260,7 @@ export function calendarStudentsFromGroups(
           studentId: student.id,
           studentName: mentorStudentDisplayName(student),
           githubUsername: student.github_username,
+          organizationStudent: true,
           organizations: [{ organizationId: group.organizationId, organizationName: group.organizationName }],
         })
         continue
@@ -235,6 +272,23 @@ export function calendarStudentsFromGroups(
         })
       }
     }
+  }
+  return [...students.values()].sort((left, right) => left.studentName.localeCompare(right.studentName))
+}
+
+export function mergeCalendarStudents(
+  organizationStudents: CalendarStudentOption[],
+  additionalStudents: CalendarStudentOption[],
+): CalendarStudentOption[] {
+  const students = new Map(organizationStudents.map((student) => [student.studentId, { ...student }]))
+  for (const additional of additionalStudents) {
+    const current = students.get(additional.studentId)
+    if (!current) {
+      students.set(additional.studentId, additional)
+      continue
+    }
+    current.additional = true
+    current.organizationStudent = true
   }
   return [...students.values()].sort((left, right) => left.studentName.localeCompare(right.studentName))
 }

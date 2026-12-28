@@ -21,7 +21,12 @@ import {
   zonedDateTimeToUtc,
   zonedParts,
 } from "@/lib/meeting-calendar"
-import { ALL_MEETING_ORGS, type CalendarStudentOption, type MentorMeetingView } from "@/types/meetings"
+import {
+  ALL_MEETING_ORGS,
+  NO_MEETING_ORG,
+  type CalendarStudentOption,
+  type MentorMeetingView,
+} from "@/types/meetings"
 
 const DURATIONS = [30, 45, 60]
 const HOURS = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"))
@@ -134,6 +139,7 @@ export function MeetingFormDialog({
   )
 
   const selectedStudent = students.find((student) => student.studentId === values.studentId)
+  const additionalOnly = Boolean(selectedStudent?.additional && !selectedStudent.organizationStudent)
   const duration = useMemo(() => {
     if (!values.date || !values.startTime || !values.endTime) {
       return 0
@@ -150,7 +156,7 @@ export function MeetingFormDialog({
         <DialogHeader>
           <DialogTitle>{meeting ? "Edit meeting" : "Schedule a meeting"}</DialogTitle>
           <DialogDescription>
-            Meetings stay linked to one student. Choose a mapped organization or All orgs.
+            Meetings stay linked to one student. Choose a mapped organization, All orgs, or no organization for an additional student.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -173,7 +179,11 @@ export function MeetingFormDialog({
                   ...current,
                   studentId: event.target.value,
                   organizationId:
-                    student?.organizations.length === 1 ? student.organizations[0].organizationId : "",
+                    student?.additional && !student.organizationStudent
+                      ? NO_MEETING_ORG
+                      : student?.organizations.length === 1
+                        ? student.organizations[0].organizationId
+                        : "",
                   title: student ? defaultMeetingTitle(student.studentName) : current.title,
                 }))
               }}
@@ -181,7 +191,9 @@ export function MeetingFormDialog({
               <option value="">Select a student</option>
               {students.map((student) => (
                 <option key={student.studentId} value={student.studentId}>
-                  {student.studentName}
+                  {student.additional && !student.organizationStudent
+                    ? `${student.studentName} (Additional student)`
+                    : student.studentName}
                 </option>
               ))}
             </select>
@@ -196,7 +208,8 @@ export function MeetingFormDialog({
               onChange={(event) => setValues((current) => ({ ...current, organizationId: event.target.value }))}
             >
               <option value="">Select an organization</option>
-              {selectedStudent ? <option value={ALL_MEETING_ORGS}>All orgs</option> : null}
+              {additionalOnly ? <option value={NO_MEETING_ORG}>No organization</option> : null}
+              {selectedStudent && !additionalOnly ? <option value={ALL_MEETING_ORGS}>All orgs</option> : null}
               {(selectedStudent?.organizations ?? []).map((organization) => (
                 <option key={organization.organizationId} value={organization.organizationId}>
                   {organization.organizationName}
@@ -320,7 +333,12 @@ function emptyValues(
     const end = zonedParts(meeting.end_at, meeting.timezone)
     return {
       studentId: meeting.student_id,
-      organizationId: meeting.organization_id ?? ALL_MEETING_ORGS,
+      organizationId:
+        meeting.organization_id ??
+        (students.find((student) => student.studentId === meeting.student_id)?.additional &&
+        !students.find((student) => student.studentId === meeting.student_id)?.organizationStudent
+          ? NO_MEETING_ORG
+          : ALL_MEETING_ORGS),
       title: meeting.title,
       description: meeting.description ?? "",
       date: start.isoDate,
@@ -333,14 +351,19 @@ function emptyValues(
   const student = students.find((item) => item.studentId === initialStudentId) ?? students[0]
   const startTime = initialTime ?? "10:00"
   const organizations = student?.organizations ?? []
+  const additionalOnly = Boolean(student?.additional && !student.organizationStudent)
   const organizationId =
     initialOrganizationId === ALL_MEETING_ORGS
       ? ALL_MEETING_ORGS
-      : initialOrganizationId && organizations.some((organization) => organization.organizationId === initialOrganizationId)
-        ? initialOrganizationId
-        : organizations.length === 1
-          ? organizations[0].organizationId
-          : ""
+      : initialOrganizationId === NO_MEETING_ORG || (additionalOnly && !initialOrganizationId)
+        ? NO_MEETING_ORG
+        : initialOrganizationId && organizations.some((organization) => organization.organizationId === initialOrganizationId)
+          ? initialOrganizationId
+          : organizations.length === 1
+            ? organizations[0].organizationId
+            : additionalOnly
+              ? NO_MEETING_ORG
+              : ""
   return {
     studentId: student?.studentId ?? "",
     organizationId,

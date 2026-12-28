@@ -442,6 +442,7 @@ export type AdminMentorOrganizationStudent = {
   githubUsername: string
   avatarUrl: string | null
   openPullRequests: number
+  totalPullRequests: number
   reviewedPullRequests: number
   pendingPullRequests: number
   mergedPullRequests: number
@@ -540,6 +541,7 @@ export type AdminMentorOrganizationMonitor = {
   organizationName: string
   studentCount: number
   openPullRequests: number
+  totalPullRequests: number
   reviewedPullRequests: number
   pendingPullRequests: number
   mergedPullRequests: number
@@ -557,6 +559,7 @@ export type AdminMentorMonitoring = {
   assignedOrganizationCount: number
   uniqueStudentCount: number
   openPullRequests: number
+  totalPullRequests: number
   mergedPullRequests: number
   reviewedPullRequests: number
   pendingPullRequests: number
@@ -618,14 +621,15 @@ export async function loadAdminMentorOrganizationMonitoring(
       if (!student) {
         return []
       }
-      const studentOpenPrs = pullRequests.filter(
+      const studentPullRequests = pullRequests.filter(
         (pullRequest) =>
-          pullRequest.student_id === student.id &&
-          orgRepoIds.has(pullRequest.repository_id) &&
-          pullRequest.state === "open" &&
-          !pullRequest.is_merged,
+          pullRequest.student_id === student.id && orgRepoIds.has(pullRequest.repository_id),
       )
-      const reviewedPullRequests = studentOpenPrs.filter((pullRequest) => reviewedIds.has(pullRequest.id)).length
+      const totalPullRequests =
+        row.open_pull_requests + row.merged_pull_requests + row.closed_pull_requests
+      const reviewedPullRequests = studentPullRequests.filter((pullRequest) =>
+        reviewedIds.has(pullRequest.id),
+      ).length
       return [
         {
           studentId: student.id,
@@ -633,22 +637,25 @@ export async function loadAdminMentorOrganizationMonitoring(
           githubUsername: student.github_username,
           avatarUrl: student.avatar_url,
           openPullRequests: row.open_pull_requests,
+          totalPullRequests,
           reviewedPullRequests,
-          pendingPullRequests: Math.max(studentOpenPrs.length - reviewedPullRequests, 0),
+          pendingPullRequests: Math.max(totalPullRequests - reviewedPullRequests, 0),
           mergedPullRequests: row.merged_pull_requests,
           lastActivityAt: row.last_activity_at,
         },
       ]
     })
     const openPullRequests = orgMembership.reduce((total, row) => total + row.open_pull_requests, 0)
+    const totalPullRequests = orgStudents.reduce((total, student) => total + student.totalPullRequests, 0)
     const reviewedPullRequests = orgStudents.reduce((total, student) => total + student.reviewedPullRequests, 0)
     return {
       organizationId: assignment.organization_id,
       organizationName: orgMembership[0]?.organization_name ?? "Assigned organization",
       studentCount: new Set(orgMembership.map((row) => row.student_id)).size,
       openPullRequests,
+      totalPullRequests,
       reviewedPullRequests,
-      pendingPullRequests: Math.max(openPullRequests - reviewedPullRequests, 0),
+      pendingPullRequests: Math.max(totalPullRequests - reviewedPullRequests, 0),
       mergedPullRequests: orgMembership.reduce((total, row) => total + row.merged_pull_requests, 0),
       noteCount: orgNotes.length,
       meetingCount: orgNotes.filter((note) => note.note_type === "meeting").length,
@@ -668,6 +675,10 @@ export async function loadAdminMentorOrganizationMonitoring(
   const scopedNotes = notes.filter((note) => note.organization_id)
   const scopedGoals = goals.filter((goal) => goal.organization_id)
   const openPullRequests = organizations.reduce((total, organization) => total + organization.openPullRequests, 0)
+  const totalPullRequests = organizations.reduce(
+    (total, organization) => total + organization.totalPullRequests,
+    0,
+  )
   const reviewedPullRequests = organizations.reduce(
     (total, organization) => total + organization.reviewedPullRequests,
     0,
@@ -677,9 +688,10 @@ export async function loadAdminMentorOrganizationMonitoring(
     assignedOrganizationCount: organizations.length,
     uniqueStudentCount: studentIds.length,
     openPullRequests,
+    totalPullRequests,
     mergedPullRequests: organizations.reduce((total, organization) => total + organization.mergedPullRequests, 0),
     reviewedPullRequests,
-    pendingPullRequests: Math.max(openPullRequests - reviewedPullRequests, 0),
+    pendingPullRequests: Math.max(totalPullRequests - reviewedPullRequests, 0),
     noteCount: scopedNotes.length,
     goalCount: scopedGoals.length,
     completedGoals: scopedGoals.filter((goal) => goal.status === "completed").length,

@@ -16,16 +16,22 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/auth-context"
 import { useAsync } from "@/hooks/useAsync"
 import {
+  ADDITIONAL_STUDENT_SCOPE,
   ALL_ORG_ACTIVITY,
+  mergeAdditionalMentoringRecords,
   selectAdminMentorStudentWorkspace,
   sortAdminMentorStudentWorkspaces,
   type AdminMentorStudentWorkspace,
 } from "@/lib/admin-mentor-student-activity"
+import { formatZonedDateTime, lastHeldMentorMeeting } from "@/lib/meeting-calendar"
+import { loadAdditionalMentorStudentWorkspace } from "@/services/mentor-additional-students"
+import { listMentorStudentMeetings } from "@/services/mentor-meetings"
 import {
   loadAdminMentorStudentActivity,
   loadMentorOrganizationStudentWorkspace,
 } from "@/services/mentor-organization-workspace"
 import { mentorStudentDisplayName } from "@/services/mentors"
+import { NO_MEETING_ORG } from "@/types/meetings"
 
 const SECTIONS = [
   { href: "#overview", label: "Overview" },
@@ -63,15 +69,29 @@ export function MentorStudentPage() {
       const workspace = asAdminWorkspace(
         await loadMentorOrganizationStudentWorkspace(studentId, mentor.id, organizationId),
       )
-      return { workspaces: workspace ? [workspace] : [], scoped: true }
+      const meetings = await listMentorStudentMeetings(mentor.id, studentId)
+      return {
+        workspaces: workspace ? [workspace] : [],
+        additionalWorkspace: null,
+        scoped: true,
+        meetings,
+      }
     }
+    const workspaces = sortAdminMentorStudentWorkspaces(
+      await loadAdminMentorStudentActivity(mentor.id, studentId),
+    )
+    const additionalWorkspace = await loadAdditionalMentorStudentWorkspace(mentor.id, studentId)
+    const meetings = await listMentorStudentMeetings(mentor.id, studentId)
     return {
-      workspaces: sortAdminMentorStudentWorkspaces(await loadAdminMentorStudentActivity(mentor.id, studentId)),
+      workspaces: workspaces.length > 0 ? workspaces : additionalWorkspace ? [additionalWorkspace] : [],
+      additionalWorkspace,
       scoped: false,
+      meetings,
     }
   }, `${studentId ?? "mentor-student"}:${organizationId ?? "all"}:${mentor?.id ?? "none"}`)
 
   const workspaces = useMemo(() => state.data?.workspaces ?? [], [state.data])
+  const additionalWorkspace = state.data?.additionalWorkspace ?? null
   const scoped = Boolean(state.data?.scoped)
   const selectedScope =
     scoped && organizationId
@@ -86,8 +106,11 @@ export function MentorStudentPage() {
     if (scoped) {
       return workspaces[0] ?? null
     }
-    return selectAdminMentorStudentWorkspace(workspaces, selectedScope)
-  }, [scoped, selectedScope, workspaces])
+    return mergeAdditionalMentoringRecords(
+      selectAdminMentorStudentWorkspace(workspaces, selectedScope),
+      additionalWorkspace,
+    )
+  }, [additionalWorkspace, scoped, selectedScope, workspaces])
 
   useEffect(() => {
     if (!organizationId || state.status !== "success" || !location.hash) {
@@ -117,17 +140,32 @@ export function MentorStudentPage() {
         </Button>
         <EmptyState
           title="Student not available"
-          description="This student does not have contribution activity in an organization assigned to you."
+          description="This student is not in your assigned organizations or additional mentoring list."
         />
       </div>
     )
   }
 
   const displayName = mentorStudentDisplayName(workspace.student)
+  const lastMeeting = lastHeldMentorMeeting(state.data?.meetings ?? [])
+  const lastMeetOn = lastMeeting
+    ? formatZonedDateTime(lastMeeting.start_at, lastMeeting.timezone)
+    : null
+  const isAdditionalWorkspace = workspace.organizationId === ADDITIONAL_STUDENT_SCOPE
   const showOrgFilters = !scoped && workspaces.length > 1
-  const canWrite = workspace.organizationId !== ALL_ORG_ACTIVITY
-  const writeOrganizationId = canWrite ? workspace.organizationId : undefined
+  const canWrite = isAdditionalWorkspace || workspace.organizationId !== ALL_ORG_ACTIVITY
+  const writeOrganizationId = isAdditionalWorkspace
+    ? null
+    : canWrite
+      ? workspace.organizationId
+      : undefined
+  const canReview = Boolean(canWrite && !isAdditionalWorkspace && writeOrganizationId)
   const fromMyStudents = !scoped
+  const schedulePath = isAdditionalWorkspace
+    ? `/mentor/calendar?student=${workspace.student.id}&organization=${NO_MEETING_ORG}`
+    : writeOrganizationId
+      ? `/mentor/calendar?student=${workspace.student.id}&organization=${writeOrganizationId}`
+      : null
 
   return (
     <div className="space-y-8">
@@ -141,11 +179,9 @@ export function MentorStudentPage() {
           }
         />
         <div className="flex flex-wrap gap-2">
-          {writeOrganizationId ? (
+          {schedulePath ? (
             <Button variant="outline" asChild>
-              <Link to={`/mentor/calendar?student=${workspace.student.id}&organization=${writeOrganizationId}`}>
-                Schedule meeting
-              </Link>
+              <Link to={schedulePath}>Schedule meeting</Link>
             </Button>
           ) : null}
           <Button variant="outline" asChild>
@@ -210,31 +246,62 @@ export function MentorStudentPage() {
         <MentorMentoringSummary
           summary={workspace.mentoringSummary}
           pullRequests={workspace.pullRequests}
+          lastMeetOn={lastMeetOn}
         />
       </section>
-      <MentorOrganizationActivity organizations={workspace.organizations} />
-      <MentorPullRequestList
-        pullRequests={workspace.pullRequests}
-        canReview={canWrite}
-        organizationId={writeOrganizationId}
-      />
-      <MentorGoalsSection
-        goals={workspace.goals}
-        mentorId={mentor?.id ?? ""}
-        studentId={workspace.student.id}
-        organizationId={writeOrganizationId}
-        canEdit={canWrite}
-        onChanged={state.reload}
-      />
-      <MentorMentoringHistory
-        notes={workspace.notes}
-        mentorId={mentor?.id ?? ""}
-        studentId={workspace.student.id}
-        organizationId={writeOrganizationId}
-        authorName={mentorName}
-        canEdit={canWrite}
-        onChanged={state.reload}
-      />
+      {fromMyStudents ? (
+        <>
+          <MentorGoalsSection
+            goals={workspace.goals}
+            mentorId={mentor?.id ?? ""}
+            studentId={workspace.student.id}
+            organizationId={writeOrganizationId}
+            canEdit={canWrite}
+            onChanged={state.reload}
+          />
+          <MentorMentoringHistory
+            notes={workspace.notes}
+            mentorId={mentor?.id ?? ""}
+            studentId={workspace.student.id}
+            organizationId={writeOrganizationId}
+            authorName={mentorName}
+            canEdit={canWrite}
+            onChanged={state.reload}
+          />
+          <MentorOrganizationActivity organizations={workspace.organizations} />
+          <MentorPullRequestList
+            pullRequests={workspace.pullRequests}
+            canReview={canReview}
+            organizationId={canReview ? writeOrganizationId : undefined}
+          />
+        </>
+      ) : (
+        <>
+          <MentorOrganizationActivity organizations={workspace.organizations} />
+          <MentorPullRequestList
+            pullRequests={workspace.pullRequests}
+            canReview={canReview}
+            organizationId={canReview ? writeOrganizationId : undefined}
+          />
+          <MentorGoalsSection
+            goals={workspace.goals}
+            mentorId={mentor?.id ?? ""}
+            studentId={workspace.student.id}
+            organizationId={writeOrganizationId}
+            canEdit={canWrite}
+            onChanged={state.reload}
+          />
+          <MentorMentoringHistory
+            notes={workspace.notes}
+            mentorId={mentor?.id ?? ""}
+            studentId={workspace.student.id}
+            organizationId={writeOrganizationId}
+            authorName={mentorName}
+            canEdit={canWrite}
+            onChanged={state.reload}
+          />
+        </>
+      )}
       <MentorContributions
         stats={workspace.stats}
         issues={workspace.issues}

@@ -7,7 +7,11 @@ import {
   defaultMeetingTitle,
   formatMonthYear,
   formatWeekRange,
+  formatZonedDate,
+  formatZonedDateTime,
   formatZonedTime,
+  lastHeldMentorMeeting,
+  meetsTakenCount,
   monthGridDates,
   meetingDisplayStatus,
   meetingsOverlap,
@@ -42,7 +46,7 @@ describe("meeting calendar helpers", () => {
       "2026-12-26",
       "2026-12-27",
     ])
-    expect(formatWeekRange("2026-12-21", "Asia/Kolkata")).toContain("Dec")
+    expect(formatWeekRange("2026-12-21", "Asia/Kolkata")).toBe("21/12/2026 – 27/12/2026")
     expect(formatMonthYear("2026-12-21", "Asia/Kolkata")).toBe("December 2026")
     expect(monthGridDates("2026-12-21")[0]).toBe("2026-11-30")
     expect(monthGridDates("2026-12-21")).toHaveLength(42)
@@ -52,6 +56,8 @@ describe("meeting calendar helpers", () => {
     expect(formatZonedTime("2026-12-28T04:30:00.000Z", "Asia/Kolkata")).toBe("10:00")
     expect(formatZonedTime("2026-12-28T16:45:00.000Z", "Asia/Kolkata")).toBe("22:15")
     expect(formatZonedTime("2026-12-27T18:30:00.000Z", "Asia/Kolkata")).toBe("00:00")
+    expect(formatZonedDate("2026-12-28T04:30:00.000Z", "Asia/Kolkata")).toBe("28/12/2026")
+    expect(formatZonedDateTime("2026-12-26T06:45:00.000Z", "Asia/Kolkata")).toBe("26/12/2026 12:15")
   })
 
   it("converts Asia/Kolkata local time to UTC", () => {
@@ -73,6 +79,70 @@ describe("meeting calendar helpers", () => {
         { start_at: "2026-12-28T04:45:00.000Z", end_at: "2026-12-28T05:15:00.000Z" },
       ),
     ).toBe(true)
+  })
+
+  it("picks the latest completed or past meeting and skips cancelled and upcoming ones", () => {
+    expect(
+      lastHeldMentorMeeting(
+        [
+          {
+            id: "upcoming",
+            start_at: "2026-12-28T10:00:00.000Z",
+            end_at: "2026-12-28T10:30:00.000Z",
+            status: "scheduled",
+          },
+          {
+            id: "cancelled",
+            start_at: "2026-12-27T08:00:00.000Z",
+            end_at: "2026-12-27T08:30:00.000Z",
+            status: "cancelled",
+          },
+          {
+            id: "past",
+            start_at: "2026-12-26T06:45:00.000Z",
+            end_at: "2026-12-26T07:15:00.000Z",
+            status: "scheduled",
+          },
+          {
+            id: "completed",
+            start_at: "2026-12-25T06:45:00.000Z",
+            end_at: "2026-12-25T07:15:00.000Z",
+            status: "completed",
+          },
+        ],
+        new Date("2026-12-27T12:00:00.000Z"),
+      )?.id,
+    ).toBe("past")
+  })
+
+  it("counts every held meeting and skips cancelled and upcoming ones", () => {
+    expect(
+      meetsTakenCount(
+        [
+          {
+            end_at: "2026-12-28T05:00:00.000Z",
+            status: "completed",
+          },
+          {
+            end_at: "2026-12-29T05:00:00.000Z",
+            status: "scheduled",
+          },
+          {
+            end_at: "2026-12-30T05:00:00.000Z",
+            status: "scheduled",
+          },
+          {
+            end_at: "2026-12-28T07:00:00.000Z",
+            status: "cancelled",
+          },
+          {
+            end_at: "2026-12-26T07:15:00.000Z",
+            status: "completed",
+          },
+        ],
+        new Date("2026-12-29T12:00:00.000Z"),
+      ),
+    ).toBe(3)
   })
 
   it("keeps past scheduled meetings pending until they are completed", () => {
@@ -106,15 +176,15 @@ describe("meeting calendar helpers", () => {
 
   it("sizes a 30-minute meeting to half an hour row", () => {
     const positioned = positionMeetingsForDay(
-      [{ id: "a", start_at: "2026-12-28T04:30:00.000Z", end_at: "2026-12-28T05:00:00.000Z" }],
+      [{ id: "a", start_at: "2026-12-28T06:30:00.000Z", end_at: "2026-12-28T07:00:00.000Z" }],
       "2026-12-28",
       "Asia/Kolkata",
     )
     expect(positioned[0]?.top).toBe(0)
     expect(positioned[0]?.height).toBe(CALENDAR_PX_PER_HOUR / 2)
-    expect(calendarHourOffset(10)).toBe(0)
-    expect(calendarHourOffset(9)).toBe(23)
-    expect(minutesFromSlotClick(0)).toBe(10 * 60)
-    expect(minutesFromSlotClick(23 * CALENDAR_PX_PER_HOUR)).toBe(9 * 60)
+    expect(calendarHourOffset(12)).toBe(0)
+    expect(calendarHourOffset(11)).toBe(23)
+    expect(minutesFromSlotClick(0)).toBe(12 * 60)
+    expect(minutesFromSlotClick(23 * CALENDAR_PX_PER_HOUR)).toBe(11 * 60)
   })
 })

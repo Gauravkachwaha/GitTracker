@@ -10,16 +10,18 @@ function metricCount(value: number | null | undefined): string {
 export function MentorMentoringSummary({
   summary,
   pullRequests,
+  lastMeetOn,
 }: {
   summary: MentoringSummary
   pullRequests: Array<{ mentorReview?: { status: boolean } | null }>
+  lastMeetOn?: string | null
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {[
         ["Total goals", metricCount(summary.totalGoals)],
         ["Completed goals", metricCount(summary.completedGoals)],
-        ["Meets taken", "0"],
+        ["Last meet on", lastMeetOn || "—"],
         ["PRs reviewed", metricCount(reviewedPullRequestCount(pullRequests))],
         ["Mentoring notes", metricCount(summary.totalNotes)],
         ["Last mentoring update", formatUtcDateTime(summary.lastMentoringUpdate)],

@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AdminMentorStudentPage } from "@/pages/AdminMentorStudentPage"
+import { loadAdditionalMentorStudentWorkspace } from "@/services/mentor-additional-students"
+import { listMentorStudentMeetings } from "@/services/mentor-meetings"
 import { loadAdminMentorStudentActivity } from "@/services/mentor-organization-workspace"
 import { getMentor } from "@/services/mentors"
 import type { PullRequest } from "@/types/database"
@@ -18,6 +20,10 @@ vi.mock("@/services/mentor-organization-workspace", async () => {
   }
 })
 
+vi.mock("@/services/mentor-additional-students", () => ({
+  loadAdditionalMentorStudentWorkspace: vi.fn(),
+}))
+
 vi.mock("@/services/mentors", async () => {
   const actual = await vi.importActual<typeof import("@/services/mentors")>("@/services/mentors")
   return {
@@ -25,6 +31,10 @@ vi.mock("@/services/mentors", async () => {
     getMentor: vi.fn(),
   }
 })
+
+vi.mock("@/services/mentor-meetings", () => ({
+  listMentorStudentMeetings: vi.fn(),
+}))
 
 function pullRequest(overrides: Partial<PullRequest> & Pick<PullRequest, "id" | "title" | "state" | "is_merged">): PullRequest {
   return {
@@ -68,6 +78,8 @@ describe("AdminMentorStudentPage", () => {
       assigned_organization_count: 1,
     })
     vi.mocked(loadAdminMentorStudentActivity).mockResolvedValue([])
+    vi.mocked(loadAdditionalMentorStudentWorkspace).mockResolvedValue(null)
+    vi.mocked(listMentorStudentMeetings).mockResolvedValue([])
   })
 
   it("shows a missing student state when the mentor has no current activity with that student", async () => {
@@ -173,6 +185,29 @@ describe("AdminMentorStudentPage", () => {
         },
       },
     ])
+    vi.mocked(listMentorStudentMeetings).mockResolvedValue([
+      {
+        id: "meeting-1",
+        mentor_id: "mentor-1",
+        student_id: "student-1",
+        organization_id: "org-1",
+        title: "1:1 session with Ada Lovelace",
+        description: null,
+        start_at: "2026-12-26T06:45:00.000Z",
+        end_at: "2026-12-26T07:15:00.000Z",
+        timezone: "Asia/Kolkata",
+        status: "completed",
+        meeting_url: null,
+        google_calendar_event_id: null,
+        google_calendar_sync_status: "manual",
+        cancelled_at: null,
+        cancelled_by: null,
+        completed_at: "2026-12-26T07:16:00.000Z",
+        created_by: "user-1",
+        created_at: "2026-12-26T06:00:00.000Z",
+        updated_at: "2026-12-26T07:16:00.000Z",
+      },
+    ])
 
     renderPage()
 
@@ -181,6 +216,11 @@ describe("AdminMentorStudentPage", () => {
     expect(screen.queryByRole("button", { name: "All org activity" })).not.toBeInTheDocument()
     expect(screen.getByText("Opened first pull request")).toBeInTheDocument()
     expect(screen.getByText("Open a second pull request")).toBeInTheDocument()
+    const goals = screen.getByRole("heading", { name: "Goals" })
+    const history = screen.getByRole("heading", { name: "Mentoring History" })
+    const organizations = screen.getByRole("heading", { name: "Organizations and repositories" })
+    expect(goals.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(history.compareDocumentPosition(organizations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText("GitHub username")).not.toBeInTheDocument()
     expect(screen.queryByText("Cohort")).not.toBeInTheDocument()
     expect(screen.queryByText("Enrollment date")).not.toBeInTheDocument()
@@ -190,7 +230,9 @@ describe("AdminMentorStudentPage", () => {
     expect(screen.queryByText("Total PRs")).not.toBeInTheDocument()
     expect(screen.queryByText("Student identity and lifetime tracker totals.")).not.toBeInTheDocument()
     expect(screen.getByText("PRs reviewed")).toBeInTheDocument()
-    expect(screen.getByText("Meets taken")).toBeInTheDocument()
+    expect(screen.getByText("Last meet on")).toBeInTheDocument()
+    expect(screen.getByText("26/12/2026 12:15")).toBeInTheDocument()
+    expect(screen.queryByText("Meets taken")).not.toBeInTheDocument()
     expect(screen.queryByText("Pending goals")).not.toBeInTheDocument()
     expect(screen.queryByText("Overdue goals")).not.toBeInTheDocument()
     expect(screen.queryByText("undefined")).not.toBeInTheDocument()

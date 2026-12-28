@@ -287,4 +287,37 @@ describe("RLS-protected data access", () => {
     expect(migration).toContain("public.is_assigned_student(p_student_id)")
     expect(migration).toContain("require_mentor_meeting_write")
   })
+
+  it("keeps additional mentoring students separate from organization membership", () => {
+    const migration = readFileSync(
+      path.join(repoRoot, "supabase/migrations/20261228120000_phase10_additional_students.sql"),
+      "utf8",
+    )
+    expect(migration).toContain("CREATE TABLE public.mentor_additional_students")
+    expect(migration).toContain("mentor_additional_students_one_active_per_mentor_student")
+    expect(migration).toContain("add_mentor_additional_students")
+    expect(migration).toContain("remove_mentor_additional_student")
+    expect(migration).toContain("GRANT SELECT ON TABLE public.mentor_additional_students TO authenticated")
+    expect(migration).toContain("public.is_additional_student(student_id)")
+    expect(migration).toContain("public.is_mentor_student(p_student_id)")
+    expect(migration).not.toContain("GRANT INSERT ON TABLE public.mentor_additional_students")
+    expect(migration).not.toContain("DROP TABLE public.mentor_organizations")
+  })
+
+  it("keeps additional students aligned with organization membership changes", () => {
+    const migration = readFileSync(
+      path.join(repoRoot, "supabase/migrations/20261228140000_additional_student_membership.sql"),
+      "utf8",
+    )
+    expect(migration).toContain("promote_mentor_history_to_additional_students")
+    expect(migration).toContain("reconcile_mentor_additional_students")
+    expect(migration).toContain("mentor_has_student_history")
+    expect(migration).toContain("unassign_organization_from_mentor")
+    expect(migration).toContain("assign_organization_to_mentor")
+    expect(migration).toContain("GRANT EXECUTE ON FUNCTION public.reconcile_mentor_additional_students(uuid) TO authenticated")
+    expect(migration).not.toContain("GRANT INSERT ON TABLE public.mentor_additional_students")
+    expect(migration).not.toContain(
+      "GRANT EXECUTE ON FUNCTION public.promote_mentor_history_to_additional_students(uuid, boolean) TO authenticated",
+    )
+  })
 })

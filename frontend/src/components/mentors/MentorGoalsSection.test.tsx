@@ -61,7 +61,7 @@ describe("MentorGoalsSection", () => {
 
     expect(screen.getByText("Open a second pull request")).toBeInTheDocument()
     expect(screen.getByText("Overdue")).toBeInTheDocument()
-    expect(screen.getByText(/Completed 2026-12-20 10:00 UTC/)).toBeInTheDocument()
+    expect(screen.getByText(/Completed 20\/12\/2026 15:30 IST/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("combobox", { name: "Status" }))
     await userEvent.click(await screen.findByRole("option", { name: "Completed" }))
@@ -136,5 +136,21 @@ describe("MentorGoalsSection", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Show less" }))
     expect(screen.queryByText("Goal four")).not.toBeInTheDocument()
+  })
+
+  it("shows the mentor name on each goal when author names are provided", () => {
+    render(
+      <MentorGoalsSection
+        goals={[
+          goal({ id: "one", title: "Goal one", status: "pending", mentor_id: "mentor-1" }),
+          goal({ id: "two", title: "Goal two", status: "pending", mentor_id: "mentor-2" }),
+        ]}
+        studentId="student-1"
+        authorNames={{ "mentor-1": "Priya Shah", "mentor-2": "Eshaan Walia" }}
+      />,
+    )
+
+    expect(screen.getByText("Given by: Priya Shah")).toBeInTheDocument()
+    expect(screen.getByText("Given by: Eshaan Walia")).toBeInTheDocument()
   })
 })

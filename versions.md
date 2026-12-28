@@ -2,7 +2,7 @@
 
 Each Git commit is one product version. Version 1 covers the tracker before mentor accounts. Version 2 starts with the first mentor commit. Version 3 starts with organization-centric mentoring.
 
-Current version: **3.4**
+Current version: **3.6**
 
 ## Version 1
 
@@ -39,5 +39,7 @@ Current version: **3.4**
 | 3.2 | [3.2.md](<versions/version 3/3.2.md>) | `d85961e` | 2026-12-26 | Mentor and dashboard interface updates |
 | 3.3 | [3.3.md](<versions/version 3/3.3.md>) | `bb89289` | 2026-12-26 | Mentor workspace interface updates |
 | 3.4 | [3.4.md](<versions/version 3/3.4.md>) | uncommitted | 2026-12-28 | Mentor calendar and meeting scheduling |
+| 3.5 | [3.5.md](<versions/version 3/3.5.md>) | uncommitted | 2026-12-28 | Additional mentoring students and calendar updates |
+| 3.6 | [3.6.md](<versions/version 3/3.6.md>) | uncommitted | 2026-12-28 | Mentoring summaries, date display, and mentor profile updates |
 
-The next commit becomes 3.5.
+The next commit becomes 3.7.

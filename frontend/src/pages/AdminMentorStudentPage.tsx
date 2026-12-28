@@ -15,10 +15,15 @@ import { MentorStudentOverview } from "@/components/mentors/MentorStudentOvervie
 import { Button } from "@/components/ui/button"
 import { useAsync } from "@/hooks/useAsync"
 import {
+  ADDITIONAL_STUDENT_SCOPE,
   ALL_ORG_ACTIVITY,
+  mergeAdditionalMentoringRecords,
   selectAdminMentorStudentWorkspace,
   sortAdminMentorStudentWorkspaces,
 } from "@/lib/admin-mentor-student-activity"
+import { formatZonedDateTime, lastHeldMentorMeeting } from "@/lib/meeting-calendar"
+import { loadAdditionalMentorStudentWorkspace } from "@/services/mentor-additional-students"
+import { listMentorStudentMeetings } from "@/services/mentor-meetings"
 import { loadAdminMentorStudentActivity } from "@/services/mentor-organization-workspace"
 import { getMentor, mentorStudentDisplayName } from "@/services/mentors"
 
@@ -33,20 +38,41 @@ export function AdminMentorStudentPage() {
     if (!mentor) {
       throw new Error("Mentor not found.")
     }
-    const workspaces = sortAdminMentorStudentWorkspaces(
+    const organizationWorkspaces = sortAdminMentorStudentWorkspaces(
       await loadAdminMentorStudentActivity(mentor.id, studentId),
     )
-    return { mentor, workspaces }
+    const additionalWorkspace = await loadAdditionalMentorStudentWorkspace(mentor.id, studentId, {
+      includeInactive: true,
+    })
+    const meetings = await listMentorStudentMeetings(mentor.id, studentId)
+    return {
+      mentor,
+      workspaces:
+        organizationWorkspaces.length > 0
+          ? organizationWorkspaces
+          : additionalWorkspace
+            ? [additionalWorkspace]
+            : [],
+      additionalWorkspace,
+      meetings,
+    }
   }, `${mentorId ?? "missing-mentor"}:${studentId ?? "missing-student"}`)
 
   const workspaces = useMemo(() => state.data?.workspaces ?? [], [state.data])
+  const additionalWorkspace = state.data?.additionalWorkspace ?? null
   const selectedScope =
     scope === ALL_ORG_ACTIVITY || workspaces.some((item) => item.organizationId === scope)
       ? scope
       : ALL_ORG_ACTIVITY
   const workspace = useMemo(
-    () => (workspaces.length === 0 ? null : selectAdminMentorStudentWorkspace(workspaces, selectedScope)),
-    [selectedScope, workspaces],
+    () =>
+      workspaces.length === 0
+        ? null
+        : mergeAdditionalMentoringRecords(
+            selectAdminMentorStudentWorkspace(workspaces, selectedScope),
+            additionalWorkspace,
+          ),
+    [additionalWorkspace, selectedScope, workspaces],
   )
 
   if (state.status === "loading") {
@@ -79,7 +105,7 @@ export function AdminMentorStudentPage() {
         </Button>
         <EmptyState
           title="Student not available"
-          description="This student does not currently have contribution activity in an organization assigned to this mentor."
+          description="This student is not in this mentor's assigned organizations or additional mentoring list."
         />
       </div>
     )
@@ -87,6 +113,10 @@ export function AdminMentorStudentPage() {
 
   const displayName = mentorStudentDisplayName(workspace.student)
   const showOrgFilters = workspaces.length > 1
+  const lastMeeting = lastHeldMentorMeeting(state.data.meetings)
+  const lastMeetOn = lastMeeting
+    ? formatZonedDateTime(lastMeeting.start_at, lastMeeting.timezone)
+    : null
 
   return (
     <div className="space-y-8">
@@ -145,29 +175,45 @@ export function AdminMentorStudentPage() {
         <MentorMentoringSummary
           summary={workspace.mentoringSummary}
           pullRequests={workspace.pullRequests}
+          lastMeetOn={lastMeetOn}
         />
       </section>
-      <MentorOrganizationActivity organizations={workspace.organizations} />
-      <MentorPullRequestList
-        pullRequests={workspace.pullRequests}
-        canReview={false}
-        reviewedFirst
-        organizationId={workspace.organizationId === ALL_ORG_ACTIVITY ? undefined : workspace.organizationId}
-      />
       <MentorGoalsSection
         goals={workspace.goals}
         mentorId={mentor.id}
         studentId={workspace.student.id}
-        organizationId={workspace.organizationId === ALL_ORG_ACTIVITY ? undefined : workspace.organizationId}
+        organizationId={
+          workspace.organizationId === ALL_ORG_ACTIVITY ||
+          workspace.organizationId === ADDITIONAL_STUDENT_SCOPE
+            ? undefined
+            : workspace.organizationId
+        }
         canEdit={false}
       />
       <MentorMentoringHistory
         notes={workspace.notes}
         mentorId={mentor.id}
         studentId={workspace.student.id}
-        organizationId={workspace.organizationId === ALL_ORG_ACTIVITY ? undefined : workspace.organizationId}
+        organizationId={
+          workspace.organizationId === ALL_ORG_ACTIVITY ||
+          workspace.organizationId === ADDITIONAL_STUDENT_SCOPE
+            ? undefined
+            : workspace.organizationId
+        }
         authorName={mentor.full_name}
         canEdit={false}
+      />
+      <MentorOrganizationActivity organizations={workspace.organizations} />
+      <MentorPullRequestList
+        pullRequests={workspace.pullRequests}
+        canReview={false}
+        reviewedFirst
+        organizationId={
+          workspace.organizationId === ALL_ORG_ACTIVITY ||
+          workspace.organizationId === ADDITIONAL_STUDENT_SCOPE
+            ? undefined
+            : workspace.organizationId
+        }
       />
       <MentorContributions
         stats={workspace.stats}

@@ -12,8 +12,10 @@ import { GithubLink } from "@/components/layout/GithubLink"
 import { LoadingBlock } from "@/components/layout/LoadingBlock"
 import { PageHeader } from "@/components/layout/PageHeader"
 import { PaginationBar } from "@/components/layout/PaginationBar"
+import { AdditionalStudentsSection } from "@/components/mentors/AdditionalStudentsSection"
 import { ConfirmDialog } from "@/components/mentors/ConfirmDialog"
 import { MentorFormDialog } from "@/components/mentors/MentorFormDialog"
+import { MentorRecentNotesGoals } from "@/components/mentors/MentorRecentNotesGoals"
 import { MentorStudentAvatar } from "@/components/mentors/MentorStudentAvatar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -32,21 +34,30 @@ import { formatUtcDate, formatUtcDateTime } from "@/lib/dates"
 import {
   DEFAULT_MEETING_TIMEZONE,
   addCalendarDays,
+  meetsTakenCount,
   startOfWeekMonday,
   zonedParts,
 } from "@/lib/meeting-calendar"
+import {
+  additionalStudentsOutsideOrganizations,
+  mentorStudentCategoryCounts,
+} from "@/lib/mentor-additional-students"
+import { sortRecentStudents } from "@/lib/mentor-recent-activity"
 import { pageCount, paginate } from "@/lib/pagination"
+import { loadMentorAdditionalStudentRows } from "@/services/mentor-additional-students"
+import { listMentorStudentGoals, listMentorStudentNotes } from "@/services/mentor-mentoring"
 import {
   adminMentorStudentPath,
   loadAdminMentorOrganizationMonitoring,
   uniqueAdminMentorStudents,
 } from "@/services/mentor-organization-workspace"
 import { listMentorMeetings, upcomingMeetings } from "@/services/mentor-meetings"
-import { getMentor, setMentorActive, updateMentor } from "@/services/mentors"
+import { getMentor, mentorStudentDisplayName, setMentorActive, updateMentor } from "@/services/mentors"
 import type { MentorMeetingView } from "@/types/meetings"
 import {
   assignOrganizationToMentor,
   listOrganizationDirectory,
+  listStudentsByIds,
   unassignOrganizationFromMentor,
 } from "@/services/organizations"
 import type { MentorFormValues } from "@/types/mentors"
@@ -78,15 +89,34 @@ export function MentorDetailPage() {
     if (!mentor) {
       throw new Error("Mentor not found.")
     }
-    const [monitoring, directory, meetings] = await Promise.all([
+    const [monitoring, directory, meetings, additionalStudents, notes, goals] = await Promise.all([
       loadAdminMentorOrganizationMonitoring(mentor.id),
       listOrganizationDirectory(),
       listMentorMeetings(mentor.id),
+      loadMentorAdditionalStudentRows(mentor.id),
+      listMentorStudentNotes({ mentorId: mentor.id }),
+      listMentorStudentGoals({ mentorId: mentor.id }),
     ])
+    const knownStudentIds = new Set([
+      ...uniqueAdminMentorStudents(monitoring.organizations).map((student) => student.studentId),
+      ...additionalStudents.map((student) => student.student_id),
+    ])
+    const extraStudentIds = [
+      ...new Set(
+        [...notes, ...goals]
+          .map((row) => row.student_id)
+          .filter((studentId) => !knownStudentIds.has(studentId)),
+      ),
+    ]
+    const extraStudents = extraStudentIds.length === 0 ? [] : await listStudentsByIds(extraStudentIds)
     return {
       mentor,
       monitoring,
       meetings,
+      additionalStudents,
+      notes,
+      goals,
+      extraStudents,
       unassigned: directory.filter((row) => !row.mentor_id),
       directoryById: new Map(directory.map((row) => [row.organization_id, row])),
     }
@@ -192,12 +222,36 @@ export function MentorDetailPage() {
     )
   }
 
-  const { mentor, monitoring, meetings, unassigned, directoryById } = state.data
+  const { mentor, monitoring, meetings, additionalStudents, notes, goals, extraStudents, unassigned, directoryById } =
+    state.data
   const historyPageSize = 15
   const safeHistoryPage = Math.min(historyPage, pageCount(monitoring.assignmentHistory.length, historyPageSize))
   const pagedHistory = paginate(monitoring.assignmentHistory, safeHistoryPage, historyPageSize)
-  const students = uniqueAdminMentorStudents(monitoring.organizations)
-  const defaultTab = searchParams.get("tab") === "students" ? "students" : "overview"
+  const organizationStudents = uniqueAdminMentorStudents(monitoring.organizations)
+  const additionalOnlyStudents = additionalStudentsOutsideOrganizations(
+    additionalStudents,
+    organizationStudents.map((student) => student.studentId),
+  )
+  const counts = mentorStudentCategoryCounts(
+    organizationStudents.map((student) => student.studentId),
+    additionalStudents.map((student) => student.student_id),
+  )
+  const recentStudents = sortRecentStudents([
+    ...organizationStudents.map((student) => ({
+      studentId: student.studentId,
+      studentName: student.studentName,
+    })),
+    ...additionalOnlyStudents.map((student) => ({
+      studentId: student.student_id,
+      studentName: student.studentName,
+    })),
+    ...extraStudents.map((student) => ({
+      studentId: student.id,
+      studentName: mentorStudentDisplayName(student),
+    })),
+  ])
+  const requestedTab = searchParams.get("tab")
+  const defaultTab = requestedTab === "students" || requestedTab === "notes" ? requestedTab : "overview"
 
   return (
     <div className="space-y-6">
@@ -229,6 +283,7 @@ export function MentorDetailPage() {
           <TabsTrigger value="students">Students</TabsTrigger>
           <TabsTrigger value="organizations">Organizations</TabsTrigger>
           <TabsTrigger value="calendar">Calendar</TabsTrigger>
+          <TabsTrigger value="notes">Recent notes and goals</TabsTrigger>
           <TabsTrigger value="history">Assignment history</TabsTrigger>
         </TabsList>
 
@@ -265,8 +320,9 @@ export function MentorDetailPage() {
           <MetricCards
             items={[
               { label: "Assigned organizations", value: String(monitoring.assignedOrganizationCount) },
-              { label: "Students", value: String(monitoring.uniqueStudentCount) },
-              { label: "Open PRs", value: String(monitoring.openPullRequests) },
+              { label: "Students", value: String(counts.totalUniqueStudents) },
+              { label: "Meets taken", value: String(meetsTakenCount(meetings)) },
+              { label: "Total PRs", value: String(monitoring.totalPullRequests) },
               { label: "Reviewed PRs", value: String(monitoring.reviewedPullRequests) },
               { label: "Pending PRs", value: String(monitoring.pendingPullRequests) },
               { label: "Notes", value: String(monitoring.noteCount) },
@@ -276,40 +332,53 @@ export function MentorDetailPage() {
           <UpcomingMeetings meetings={upcomingMeetings(meetings)} />
         </TabsContent>
 
-        <TabsContent value="students" className="space-y-4">
-          {students.length === 0 ? (
-            <EmptyState
-              title="No students yet"
-              description="Students appear here when they have contribution activity in an organization assigned to this mentor."
-            />
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {students.map((student) => (
-                <Link
-                  key={student.studentId}
-                  to={adminMentorStudentPath(mentor.id, student.studentId)}
-                  className="block rounded-xl outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Card className="h-full transition-colors hover:bg-muted/40">
-                    <CardHeader className="flex flex-row items-start gap-3">
-                      <MentorStudentAvatar name={student.studentName} avatarUrl={student.avatarUrl} />
-                      <div className="min-w-0">
-                        <CardTitle>{student.studentName}</CardTitle>
-                        <CardDescription>@{student.githubUsername}</CardDescription>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-1 text-sm text-muted-foreground">
-                      <p>{student.organizationNames.join(", ")}</p>
-                      <p>
-                        {student.openPullRequests} open PR{student.openPullRequests === 1 ? "" : "s"}
-                        {` · ${student.mergedPullRequests} merged PR${student.mergedPullRequests === 1 ? "" : "s"}`}
-                      </p>
-                    </CardContent>
-                  </Card>
-                </Link>
-              ))}
-            </div>
-          )}
+        <TabsContent value="students" className="space-y-6">
+          <section className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Students appear here when they have contribution activity in an organization assigned to this mentor.
+            </p>
+            {organizationStudents.length === 0 ? (
+              <EmptyState
+                title="No students yet"
+                description="Students appear here when they have contribution activity in an organization assigned to this mentor."
+              />
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {organizationStudents.map((student) => (
+                  <Link
+                    key={student.studentId}
+                    to={adminMentorStudentPath(mentor.id, student.studentId)}
+                    className="block rounded-xl outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Card className="h-full transition-colors hover:bg-muted/40">
+                      <CardHeader className="flex flex-row items-start gap-3">
+                        <MentorStudentAvatar name={student.studentName} avatarUrl={student.avatarUrl} />
+                        <div className="min-w-0">
+                          <CardTitle>{student.studentName}</CardTitle>
+                          <CardDescription>@{student.githubUsername}</CardDescription>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-1 text-sm text-muted-foreground">
+                        {student.organizationNames.length > 0 ? (
+                          <p>{student.organizationNames.join(", ")}</p>
+                        ) : null}
+                        <p>
+                          {student.openPullRequests} open PR{student.openPullRequests === 1 ? "" : "s"}
+                          {` · ${student.mergedPullRequests} merged PR${student.mergedPullRequests === 1 ? "" : "s"}`}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+          <AdditionalStudentsSection
+            students={additionalOnlyStudents}
+            studentPath={(studentId) => adminMentorStudentPath(mentor.id, studentId)}
+            description="Students this mentor mentors independently, outside assigned organizations."
+            emptyDescription="This mentor has no additional students."
+          />
         </TabsContent>
 
         <TabsContent value="organizations" className="space-y-4">
@@ -439,6 +508,17 @@ export function MentorDetailPage() {
                 setSelectedMeeting(null)
               }
             }}
+          />
+        </TabsContent>
+
+        <TabsContent value="notes" className="space-y-4">
+          <MentorRecentNotesGoals
+            students={recentStudents}
+            notes={notes}
+            goals={goals}
+            mentorId={mentor.id}
+            mentorName={mentor.full_name}
+            studentPath={(studentId) => adminMentorStudentPath(mentor.id, studentId)}
           />
         </TabsContent>
 

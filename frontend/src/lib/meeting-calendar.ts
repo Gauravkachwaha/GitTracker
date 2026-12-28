@@ -1,6 +1,6 @@
 export const DEFAULT_MEETING_TIMEZONE = "Asia/Kolkata"
 export const CALENDAR_SLOT_MINUTES = 30
-export const CALENDAR_DEFAULT_SCROLL_HOUR = 10
+export const CALENDAR_DEFAULT_SCROLL_HOUR = 12
 export const CALENDAR_PX_PER_HOUR = 64
 
 export function calendarHourOffset(hour: number, startHour = CALENDAR_DEFAULT_SCROLL_HOUR): number {
@@ -134,13 +134,7 @@ export function formatMonthYear(isoDate: string, timeZone: string): string {
 export function formatWeekRange(weekStart: string, timeZone: string): string {
   const start = zonedDateTimeToUtc(weekStart, "12:00", timeZone)
   const end = zonedDateTimeToUtc(addCalendarDays(weekStart, 6), "12:00", timeZone)
-  const formatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  })
-  return `${formatter.format(start)} – ${formatter.format(end)}`
+  return `${formatZonedDate(start.toISOString(), timeZone)} – ${formatZonedDate(end.toISOString(), timeZone)}`
 }
 
 export function formatZonedTime(value: string, timeZone: string): string {
@@ -149,12 +143,8 @@ export function formatZonedTime(value: string, timeZone: string): string {
 }
 
 export function formatZonedDate(value: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value))
+  const parts = zonedParts(value, timeZone)
+  return `${String(parts.day).padStart(2, "0")}/${String(parts.month).padStart(2, "0")}/${String(parts.year).padStart(4, "0")}`
 }
 
 export function formatZonedDateTime(value: string, timeZone: string): string {
@@ -170,6 +160,35 @@ export function addMinutesToTime(time: string, minutes: number): string {
   const total = hour * 60 + minute + minutes
   const wrapped = ((total % (24 * 60)) + 24 * 60) % (24 * 60)
   return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`
+}
+
+export function isHeldMentorMeeting(
+  meeting: { end_at: string; status: string },
+  now = new Date(),
+): boolean {
+  if (meeting.status === "cancelled") {
+    return false
+  }
+  if (meeting.status === "completed") {
+    return true
+  }
+  return Date.parse(meeting.end_at) <= now.getTime()
+}
+
+export function lastHeldMentorMeeting<T extends { start_at: string; end_at: string; status: string }>(
+  meetings: T[],
+  now = new Date(),
+): T | null {
+  const held = meetings.filter((meeting) => isHeldMentorMeeting(meeting, now))
+  held.sort((left, right) => Date.parse(right.start_at) - Date.parse(left.start_at))
+  return held[0] ?? null
+}
+
+export function meetsTakenCount(
+  meetings: Array<{ end_at: string; status: string }>,
+  now = new Date(),
+): number {
+  return meetings.filter((meeting) => isHeldMentorMeeting(meeting, now)).length
 }
 
 export function meetingDisplayStatus(

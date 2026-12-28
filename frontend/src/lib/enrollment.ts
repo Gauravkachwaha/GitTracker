@@ -48,7 +48,7 @@ export function parseEnrolledAt(value: string): { iso: string | null; error: str
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
     const parsed = Date.parse(`${trimmed}T00:00:00.000Z`)
     if (Number.isNaN(parsed)) {
-      return { iso: null, error: "Enrollment date must be a valid UTC date." }
+      return { iso: null, error: "Enrollment date must be a valid date." }
     }
     return { iso: `${trimmed}T00:00:00.000Z`, error: null }
   }

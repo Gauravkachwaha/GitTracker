@@ -4,7 +4,13 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MentorHomePage } from "@/pages/MentorHomePage"
+import { listAllPullRequests } from "@/services/contributions"
+import {
+  addMentorAdditionalStudents,
+  loadMentorAdditionalStudentRows,
+} from "@/services/mentor-additional-students"
 import { loadMentorOrganizationDashboard } from "@/services/mentor-organization-workspace"
+import { listStudents } from "@/services/students"
 import type { AuthContextValue } from "@/types/auth"
 
 const useAuthMock = vi.fn<() => AuthContextValue>()
@@ -22,6 +28,20 @@ vi.mock("@/services/mentor-organization-workspace", async () => {
     loadMentorOrganizationDashboard: vi.fn(),
   }
 })
+
+vi.mock("@/services/mentor-additional-students", () => ({
+  loadMentorAdditionalStudentRows: vi.fn(),
+  addMentorAdditionalStudents: vi.fn(),
+  removeMentorAdditionalStudent: vi.fn(),
+}))
+
+vi.mock("@/services/students", () => ({
+  listStudents: vi.fn(),
+}))
+
+vi.mock("@/services/contributions", () => ({
+  listAllPullRequests: vi.fn(),
+}))
 
 function mentorAuth(): AuthContextValue {
   return {
@@ -86,10 +106,36 @@ const ada = {
   lastActivityAt: "2026-12-20T00:00:00.000Z",
 }
 
+const additionalStudent = {
+  id: "rel-1",
+  mentor_id: "mentor-1",
+  student_id: "student-2",
+  added_at: "2026-12-20T00:00:00.000Z",
+  added_by: "user-1",
+  is_active: true,
+  removed_at: null,
+  removed_by: null,
+  created_at: "2026-12-20T00:00:00.000Z",
+  updated_at: "2026-12-20T00:00:00.000Z",
+  studentName: "Grace Hopper",
+  githubUsername: "ghopper",
+  avatarUrl: null,
+  cohortName: "Alpha",
+  openPullRequests: 1,
+  mergedPullRequests: 2,
+  lastActivityAt: "2026-12-21T00:00:00.000Z",
+  lastMentoringUpdate: "2026-12-22T00:00:00.000Z",
+  nextMeetingAt: null,
+  alsoOrganizationStudent: false,
+}
+
 describe("MentorHomePage", () => {
   beforeEach(() => {
     useAuthMock.mockReturnValue(mentorAuth())
     vi.mocked(loadMentorOrganizationDashboard).mockResolvedValue(emptyDashboard)
+    vi.mocked(loadMentorAdditionalStudentRows).mockResolvedValue([])
+    vi.mocked(listStudents).mockResolvedValue([])
+    vi.mocked(listAllPullRequests).mockResolvedValue([])
   })
 
   it("shows the assigned organization empty state", async () => {
@@ -101,11 +147,24 @@ describe("MentorHomePage", () => {
 
     expect(screen.getByText("My Students")).toBeInTheDocument()
     expect(
+      screen.queryByText(
+        "Organization students appear through assigned organizations. Additional students are added by you.",
+      ),
+    ).not.toBeInTheDocument()
+    expect(
       await screen.findByText(
         "You don't have any organizations assigned yet. Contact an administrator for organization allocation.",
       ),
     ).toBeInTheDocument()
     expect(loadMentorOrganizationDashboard).toHaveBeenCalledWith("mentor-1")
+    expect(screen.queryByText("Organization Students")).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Students appear here when they have contribution activity in an organization assigned to you.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText("Additional Students")).toBeInTheDocument()
+    expect(screen.getByText("No additional students")).toBeInTheDocument()
   })
 
   it("shows unique student boxes like the admin mentor profile", async () => {
@@ -178,5 +237,53 @@ describe("MentorHomePage", () => {
     await user.type(screen.getByLabelText("Search students or organizations"), "missing")
     expect(screen.getByText("No matching students")).toBeInTheDocument()
     expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument()
+  })
+
+  it("shows additional students separately and can add an existing student", async () => {
+    const user = userEvent.setup()
+    vi.mocked(loadMentorAdditionalStudentRows).mockResolvedValue([additionalStudent])
+    vi.mocked(listStudents).mockResolvedValue([
+      {
+        id: "student-3",
+        cohort_id: "cohort-1",
+        github_username: "alan-turing",
+        github_user_id: 3,
+        full_name: "Alan Turing",
+        github_name: null,
+        avatar_url: null,
+        profile_url: "https://github.com/alan-turing",
+        is_active: true,
+        enrolled_at: "2026-12-01T00:00:00.000Z",
+        created_at: "2026-12-01T00:00:00.000Z",
+        updated_at: "2026-12-01T00:00:00.000Z",
+        cohorts: { id: "cohort-1", name: "Alpha", is_active: true },
+        student_sync_states: null,
+      },
+    ])
+    vi.mocked(addMentorAdditionalStudents).mockResolvedValue([])
+
+    render(
+      <MemoryRouter>
+        <MentorHomePage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText("Grace Hopper")).toBeInTheDocument()
+    expect(screen.getByText("@ghopper")).toBeInTheDocument()
+    expect(screen.getByText("1 open PR · 2 merged PRs")).toBeInTheDocument()
+    expect(screen.queryByRole("table")).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Grace Hopper/ })).toHaveAttribute(
+      "href",
+      "/mentor/students/student-2",
+    )
+    expect(
+      screen.queryByText("Organization students 0 · Additional students 1 · Total unique students 1"),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Add Students" }))
+    expect(await screen.findByText("Alan Turing")).toBeInTheDocument()
+    await user.click(screen.getByRole("checkbox"))
+    await user.click(screen.getByRole("button", { name: "Add selected students" }))
+    expect(addMentorAdditionalStudents).toHaveBeenCalledWith(["student-3"])
   })
 })

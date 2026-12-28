@@ -59,4 +59,29 @@ describe("MeetingFormDialog", () => {
       "general meetup to review open source activity.",
     )
   })
+
+  it("defaults additional students to no organization", () => {
+    render(
+      <MeetingFormDialog
+        open
+        students={[
+          {
+            studentId: "student-2",
+            studentName: "Grace Hopper",
+            githubUsername: "ghopper",
+            additional: true,
+            organizationStudent: false,
+            organizations: [],
+          },
+        ]}
+        saving={false}
+        onOpenChange={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole("option", { name: "Grace Hopper (Additional student)" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Organization")).toHaveDisplayValue("No organization")
+    expect(screen.queryByRole("option", { name: "All orgs" })).not.toBeInTheDocument()
+  })
 })

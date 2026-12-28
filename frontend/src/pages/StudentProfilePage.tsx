@@ -12,6 +12,8 @@ import { ErrorState } from "@/components/layout/ErrorState"
 import { LoadingBlock } from "@/components/layout/LoadingBlock"
 import { PageHeader } from "@/components/layout/PageHeader"
 import { PaginationBar } from "@/components/layout/PaginationBar"
+import { MentorGoalsSection } from "@/components/mentors/MentorGoalsSection"
+import { MentorMentoringHistory } from "@/components/mentors/MentorMentoringHistory"
 import { StudentOrganizationSummary } from "@/components/students/StudentOrganizationSummary"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -44,6 +46,8 @@ import {
 } from "@/lib/reports"
 import { studentDisplayName, unwrapSyncState } from "@/lib/students"
 import { listGsocOrganizations } from "@/services/gsoc-organizations"
+import { listMentorStudentGoals, listMentorStudentNotes } from "@/services/mentor-mentoring"
+import { listMentors } from "@/services/mentors"
 import { listMentorOrganizationStudents, listStudentOrganizationActivity } from "@/services/organizations"
 import { listCohorts } from "@/services/cohorts"
 import {
@@ -125,6 +129,9 @@ export function StudentProfilePage({
       mentorMembership,
       organizationActivity,
       gsocOrganizations,
+      mentoringNotes,
+      mentoringGoals,
+      mentors,
     ] = await Promise.all([
       listCohorts(),
       listStudents(),
@@ -177,6 +184,9 @@ export function StudentProfilePage({
       readOnly && mentor?.id ? listMentorOrganizationStudents(mentor.id) : Promise.resolve([]),
       listStudentOrganizationActivity(student.id),
       listGsocOrganizations(),
+      readOnly ? Promise.resolve([]) : listMentorStudentNotes({ studentId: student.id }),
+      readOnly ? Promise.resolve([]) : listMentorStudentGoals({ studentId: student.id }),
+      readOnly ? Promise.resolve([]) : listMentors(),
     ])
 
     const rules = classification
@@ -205,6 +215,9 @@ export function StudentProfilePage({
       mentorMembership: mentorMembership.filter((row) => row.student_id === student.id),
       organizationActivity,
       gsocOrganizations,
+      mentoringNotes,
+      mentoringGoals,
+      mentorNames: Object.fromEntries(mentors.map((item) => [item.id, item.full_name])),
     }
   }, `${studentId}-${readOnly}-${mentor?.id ?? ""}-${gsocMode}-${JSON.stringify(filters.dateRange)}-${filters.repositoryId}-${prFilter}-${prPage}-${issuePage}-${commitPage}-${reviewPage}`)
 
@@ -346,6 +359,26 @@ export function StudentProfilePage({
           </Card>
         ))}
       </div>
+
+      {readOnly ? null : (
+        <>
+          <MentorGoalsSection
+            goals={state.data.mentoringGoals}
+            studentId={student.id}
+            canEdit={false}
+            authorNames={state.data.mentorNames}
+            emptyDescription="This student has no goals from mentors yet."
+          />
+          <MentorMentoringHistory
+            notes={state.data.mentoringNotes}
+            studentId={student.id}
+            canEdit={false}
+            authorNames={state.data.mentorNames}
+            title="Mentoring notes"
+            emptyDescription="This student has no mentoring notes from mentors yet."
+          />
+        </>
+      )}
 
       <StudentOrganizationSummary
         rows={state.data.organizationActivity}

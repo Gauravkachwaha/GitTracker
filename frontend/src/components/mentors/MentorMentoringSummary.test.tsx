@@ -24,14 +24,24 @@ describe("MentorMentoringSummary", () => {
           { mentorReview: { status: false } },
           { mentorReview: null },
         ]}
+        lastMeetOn="26/12/2026 12:15"
       />,
     )
 
     expect(screen.getByText("PRs reviewed")).toBeInTheDocument()
     expect(screen.getByText("1")).toBeInTheDocument()
-    expect(screen.getByText("Meets taken")).toBeInTheDocument()
+    expect(screen.getByText("Last meet on")).toBeInTheDocument()
+    expect(screen.getByText("26/12/2026 12:15")).toBeInTheDocument()
+    expect(screen.queryByText("Meets taken")).not.toBeInTheDocument()
     expect(screen.queryByText("Pending goals")).not.toBeInTheDocument()
     expect(screen.queryByText("undefined")).not.toBeInTheDocument()
+  })
+
+  it("shows an em dash when the mentor has not met the student", () => {
+    render(<MentorMentoringSummary summary={summary} pullRequests={[]} />)
+
+    expect(screen.getByText("Last meet on")).toBeInTheDocument()
+    expect(screen.getByText("—")).toBeInTheDocument()
   })
 
   it("does not render undefined when the loaded summary is missing the reviewed count", () => {

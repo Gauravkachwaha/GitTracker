@@ -185,7 +185,7 @@ export function WeeklyCalendar({
                     className="absolute right-1.5 text-[10px] text-muted-foreground"
                     style={{ top: gridHeight - 14 }}
                   >
-                    10:00
+                    {`${String(CALENDAR_DEFAULT_SCROLL_HOUR).padStart(2, "0")}:00`}
                   </div>
                 </div>
                 {days.map((day) => {

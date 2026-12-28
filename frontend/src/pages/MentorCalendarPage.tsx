@@ -28,6 +28,7 @@ import {
   startGoogleCalendarConnect,
   syncMeetingToGoogle,
 } from "@/services/mentor-google-calendar"
+import { loadMentorCalendarAdditionalStudents } from "@/services/mentor-additional-students"
 import {
   calendarStudentsFromGroups,
   cancelMentorMeeting,
@@ -35,11 +36,12 @@ import {
   createMentorMeeting,
   listMentorMeetings,
   loadMentorDefaultMeetingUrl,
+  mergeCalendarStudents,
   setMentorDefaultMeetingUrl,
   updateMentorMeeting,
 } from "@/services/mentor-meetings"
 import { loadMentorOrganizationDashboard } from "@/services/mentor-organization-workspace"
-import { ALL_MEETING_ORGS, type MentorMeetingView } from "@/types/meetings"
+import { ALL_MEETING_ORGS, NO_MEETING_ORG, type MentorMeetingView } from "@/types/meetings"
 
 export function MentorCalendarPage() {
   const { mentor } = useAuth()
@@ -76,15 +78,19 @@ export function MentorCalendarPage() {
         defaultMeetingUrl: null,
       }
     }
-    const [dashboard, meetings, google, defaultMeetingUrl] = await Promise.all([
+    const [dashboard, additionalStudents, meetings, google, defaultMeetingUrl] = await Promise.all([
       loadMentorOrganizationDashboard(mentor.id),
+      loadMentorCalendarAdditionalStudents(mentor.id),
       listMentorMeetings(mentor.id),
       loadGoogleCalendarStatus(),
       loadMentorDefaultMeetingUrl(mentor.id),
     ])
     return {
       meetings,
-      students: calendarStudentsFromGroups(dashboard.organizationGroups),
+      students: mergeCalendarStudents(
+        calendarStudentsFromGroups(dashboard.organizationGroups),
+        additionalStudents,
+      ),
       google,
       defaultMeetingUrl,
     }
@@ -134,7 +140,10 @@ export function MentorCalendarPage() {
           })
         : await createMentorMeeting({
             studentId: values.studentId,
-            organizationId: values.organizationId === ALL_MEETING_ORGS ? null : values.organizationId,
+            organizationId:
+              values.organizationId === ALL_MEETING_ORGS || values.organizationId === NO_MEETING_ORG
+                ? null
+                : values.organizationId,
             title: values.title,
             description: values.description,
             startAt,
@@ -202,7 +211,7 @@ export function MentorCalendarPage() {
       {calendarData.students.length === 0 ? (
         <EmptyState
           title="No students yet"
-          description="Students appear here when they have contribution activity in an organization assigned to you."
+          description="Students appear here from assigned organizations or your additional mentoring list."
         />
       ) : null}
 

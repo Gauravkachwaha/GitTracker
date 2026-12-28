@@ -4,9 +4,11 @@ import {
   reviewedPullRequestCount,
   sortPullRequestsForReview,
 } from "@/lib/mentor-workspace"
+import type { MentorStudentGoal, MentorStudentNote } from "@/types/database"
 import type { MentorStudentWorkspace } from "@/services/mentor-workspace"
 
 export const ALL_ORG_ACTIVITY = "all"
+export const ADDITIONAL_STUDENT_SCOPE = "additional"
 
 export type AdminMentorStudentWorkspace = MentorStudentWorkspace & {
   organizationId: string
@@ -109,4 +111,32 @@ export function selectAdminMentorStudentWorkspace(
     }
   }
   return combineAdminMentorStudentWorkspaces(workspaces)
+}
+
+export function mergeAdditionalMentoringRecords(
+  workspace: AdminMentorStudentWorkspace,
+  additional: AdminMentorStudentWorkspace | null,
+): AdminMentorStudentWorkspace {
+  if (!additional || workspace.organizationId === ADDITIONAL_STUDENT_SCOPE) {
+    return workspace
+  }
+  const notes = sortNotesNewestFirst(
+    uniqueById([
+      ...workspace.notes,
+      ...additional.notes.filter((note: MentorStudentNote) => note.organization_id === null),
+    ]),
+  )
+  const goals = uniqueById([
+    ...workspace.goals,
+    ...additional.goals.filter((goal: MentorStudentGoal) => goal.organization_id === null),
+  ])
+  return {
+    ...workspace,
+    notes,
+    goals,
+    mentoringSummary: {
+      ...mentoringSummary(notes, goals),
+      reviewedPullRequests: workspace.mentoringSummary.reviewedPullRequests,
+    },
+  }
 }

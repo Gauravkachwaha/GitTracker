@@ -69,7 +69,7 @@ describe("MeetingDetailDialog", () => {
     expect(screen.getByRole("heading", { name: "1:1 session with Ada Lovelace" })).toBeInTheDocument()
     expect(screen.getByText("Ada Lovelace · @adalovelace")).toBeInTheDocument()
     expect(screen.getByText("Date:")).toBeInTheDocument()
-    expect(screen.getByText("28 Dec 2027")).toBeInTheDocument()
+    expect(screen.getByText("28/12/2027")).toBeInTheDocument()
     expect(screen.getByText("Time:")).toBeInTheDocument()
     expect(screen.getByText("10:00 – 10:30")).toBeInTheDocument()
     expect(screen.getByText("Duration:")).toBeInTheDocument()
@@ -175,6 +175,6 @@ describe("MeetingDetailDialog", () => {
 
     expect(screen.getByText("Completed")).toBeInTheDocument()
     expect(screen.queryByText("Completed:")).not.toBeInTheDocument()
-    expect(screen.queryByText("27 Dec 2026 00:09")).not.toBeInTheDocument()
+    expect(screen.queryByText("27/12/2026 00:09")).not.toBeInTheDocument()
   })
 })

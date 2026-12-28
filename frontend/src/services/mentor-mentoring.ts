@@ -16,7 +16,7 @@ const GOAL_SELECT =
 export type MentorNoteInput = {
   mentorId: string
   studentId: string
-  organizationId: string
+  organizationId: string | null
   noteType: MentorNoteType
   title: string
   content: string
@@ -25,7 +25,7 @@ export type MentorNoteInput = {
 export type MentorGoalInput = {
   mentorId: string
   studentId: string
-  organizationId: string
+  organizationId: string | null
   title: string
   description: string
   status: MentorGoalStatus

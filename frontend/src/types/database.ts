@@ -184,6 +184,19 @@ export type MentorStudentNote = {
   updated_at: string
 }
 
+export type MentorAdditionalStudent = {
+  id: string
+  mentor_id: string
+  student_id: string
+  added_at: string
+  added_by: string | null
+  is_active: boolean
+  removed_at: string | null
+  removed_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type MentorStudentGoal = {
   id: string
   mentor_id: string

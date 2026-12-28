@@ -6,7 +6,11 @@ vi.mock("@/lib/supabase", () => ({
   requireSupabase: () => ({ from }),
 }))
 
-import { allOrgsMeetingOrganizationName, listMentorMeetings } from "@/services/mentor-meetings"
+import {
+  allOrgsMeetingOrganizationName,
+  listMentorMeetings,
+  mergeCalendarStudents,
+} from "@/services/mentor-meetings"
 
 function queryResult(data: unknown) {
   const result = Promise.resolve({ data, error: null })
@@ -95,5 +99,88 @@ describe("listMentorMeetings", () => {
     expect(meetings).toHaveLength(1)
     expect(meetings[0]?.organization_id).toBeNull()
     expect(meetings[0]?.organizationName).toBe("FOSSASIA, NumFOCUS")
+  })
+
+  it("labels additional student meetings that have no organization context", async () => {
+    from.mockImplementation((table: string) => {
+      if (table === "mentor_meetings") {
+        return queryResult([
+          {
+            id: "meeting-2",
+            mentor_id: "mentor-1",
+            student_id: "student-2",
+            organization_id: null,
+            title: "1:1 session with Grace Hopper",
+            description: null,
+            start_at: "2026-12-28T04:30:00.000Z",
+            end_at: "2026-12-28T05:00:00.000Z",
+            timezone: "Asia/Kolkata",
+            status: "scheduled",
+            meeting_url: null,
+            google_calendar_event_id: null,
+            google_calendar_sync_status: "not_connected",
+            cancelled_at: null,
+            cancelled_by: null,
+            completed_at: null,
+            created_by: "user-1",
+            created_at: "2026-12-26T00:00:00.000Z",
+            updated_at: "2026-12-26T00:00:00.000Z",
+          },
+        ])
+      }
+      if (table === "students") {
+        return queryResult([
+          {
+            id: "student-2",
+            full_name: "Grace Hopper",
+            github_username: "ghopper",
+            github_name: null,
+          },
+        ])
+      }
+      if (table === "mentor_additional_students") {
+        return queryResult([{ student_id: "student-2" }])
+      }
+      return queryResult([])
+    })
+
+    const meetings = await listMentorMeetings("mentor-1")
+    expect(meetings[0]?.organizationName).toBe("Additional student")
+  })
+})
+
+describe("mergeCalendarStudents", () => {
+  it("keeps organization students and adds additional students once", () => {
+    expect(
+      mergeCalendarStudents(
+        [
+          {
+            studentId: "student-1",
+            studentName: "Ada Lovelace",
+            githubUsername: "adalovelace",
+            organizationStudent: true,
+            organizations: [{ organizationId: "org-1", organizationName: "FOSSASIA" }],
+          },
+        ],
+        [
+          {
+            studentId: "student-1",
+            studentName: "Ada Lovelace",
+            githubUsername: "adalovelace",
+            additional: true,
+            organizationStudent: true,
+            organizations: [{ organizationId: "org-1", organizationName: "FOSSASIA" }],
+          },
+          {
+            studentId: "student-2",
+            studentName: "Grace Hopper",
+            githubUsername: "ghopper",
+            additional: true,
+            organizationStudent: false,
+            organizations: [],
+          },
+        ],
+      ).map((student) => student.studentId),
+    ).toEqual(["student-1", "student-2"])
   })
 })

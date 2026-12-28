@@ -12,6 +12,7 @@ import {
 } from "@/lib/meeting-calendar"
 import { loadGoogleCalendarStatus } from "@/services/mentor-google-calendar"
 import { listMentorMeetings, loadMentorDefaultMeetingUrl } from "@/services/mentor-meetings"
+import { loadMentorCalendarAdditionalStudents } from "@/services/mentor-additional-students"
 import { loadMentorOrganizationDashboard } from "@/services/mentor-organization-workspace"
 import type { AuthContextValue } from "@/types/auth"
 
@@ -23,6 +24,10 @@ vi.mock("@/hooks/auth-context", () => ({
 
 vi.mock("@/services/mentor-organization-workspace", () => ({
   loadMentorOrganizationDashboard: vi.fn(),
+}))
+
+vi.mock("@/services/mentor-additional-students", () => ({
+  loadMentorCalendarAdditionalStudents: vi.fn(),
 }))
 
 vi.mock("@/services/mentor-meetings", async () => {
@@ -78,6 +83,7 @@ describe("MentorCalendarPage", () => {
       googleEmail: null,
     })
     vi.mocked(loadMentorDefaultMeetingUrl).mockResolvedValue(null)
+    vi.mocked(loadMentorCalendarAdditionalStudents).mockResolvedValue([])
     vi.mocked(loadMentorOrganizationDashboard).mockResolvedValue({
       students: [],
       assignedStudentCount: 1,
@@ -162,9 +168,9 @@ describe("MentorCalendarPage", () => {
     expect(screen.getByText("Next week")).toBeInTheDocument()
     expect(screen.getByText("Mon")).toBeInTheDocument()
     expect(screen.getByText("Sun")).toBeInTheDocument()
-    expect(screen.getAllByText("10:00").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("12:00").length).toBeGreaterThan(0)
     expect(screen.getByText("00:00")).toBeInTheDocument()
-    expect(screen.getByText("09:00")).toBeInTheDocument()
+    expect(screen.getByText("11:00")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Show full day" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: /10:00 1:1 session with Ada Lovelace/ })).toBeInTheDocument()
     expect(screen.queryByText("Google Calendar is not configured.")).not.toBeInTheDocument()

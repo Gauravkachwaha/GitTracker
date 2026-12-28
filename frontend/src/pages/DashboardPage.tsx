@@ -54,6 +54,7 @@ import { listCohorts } from "@/services/cohorts"
 import { listContributionRecords, listRepositoryScopedRecords } from "@/services/contributions"
 import { loadGsocClassification, scopedRepositoryIds } from "@/services/gsoc-scope"
 import { listRepositories } from "@/services/repositories"
+import { listMentorAdditionalStudents } from "@/services/mentor-additional-students"
 import { listMentorOrganizationStudents } from "@/services/organizations"
 import { listLifetimeActivitySnapshots, listSnapshots } from "@/services/snapshots"
 import { listStudents } from "@/services/students"
@@ -88,15 +89,20 @@ export function DashboardPage({
 
   const queryKey = JSON.stringify({ filters, gsocMode, mentorId: mentor?.id ?? null })
   const state = useAsync(async () => {
-    const [cohorts, allStudents, repositories, latestSync, lastSuccessfulSync, membership] = await Promise.all([
-      listCohorts(),
-      listStudents(),
-      listRepositories(),
-      isMentorView ? Promise.resolve(null) : getLatestSyncRun(),
-      isMentorView ? Promise.resolve(null) : getLastSuccessfulSyncRun(),
-      isMentorView && mentor?.id ? listMentorOrganizationStudents(mentor.id) : Promise.resolve([]),
+    const [cohorts, allStudents, repositories, latestSync, lastSuccessfulSync, membership, additionalStudents] =
+      await Promise.all([
+        listCohorts(),
+        listStudents(),
+        listRepositories(),
+        isMentorView ? Promise.resolve(null) : getLatestSyncRun(),
+        isMentorView ? Promise.resolve(null) : getLastSuccessfulSyncRun(),
+        isMentorView && mentor?.id ? listMentorOrganizationStudents(mentor.id) : Promise.resolve([]),
+        isMentorView && mentor?.id ? listMentorAdditionalStudents(mentor.id) : Promise.resolve([]),
+      ])
+    const mentorStudentIds = new Set([
+      ...membership.map((row) => row.student_id),
+      ...additionalStudents.map((row) => row.student_id),
     ])
-    const mentorStudentIds = new Set(membership.map((row) => row.student_id))
     const students = isMentorView ? allStudents.filter((student) => mentorStudentIds.has(student.id)) : allStudents
     const scoped = scopedStudents(students, filters)
     const studentIds = scoped.map((student) => student.id)
@@ -340,7 +346,7 @@ export function DashboardPage({
           title={isMentorView ? "No students yet" : "No students enrolled"}
           description={
             isMentorView
-              ? "Students appear here when they have contribution activity in an organization assigned to you."
+              ? "Students appear here from assigned organizations or your additional mentoring list."
               : "Add students before contribution analytics can be calculated."
           }
           actionLabel={isMentorView ? "View students" : "Manage students"}

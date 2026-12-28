@@ -58,6 +58,8 @@ The hosted project already needs these migrations, in filename order:
 - `supabase/migrations/20261226120000_phase9_mentor_meetings.sql`
 - `supabase/migrations/20261226180000_mentor_default_meeting_url.sql`
 - `supabase/migrations/20261226200000_mentor_meeting_all_orgs.sql`
+- `supabase/migrations/20261228120000_phase10_additional_students.sql`
+- `supabase/migrations/20261228140000_additional_student_membership.sql`
 
 Apply them with the Supabase CLI. Do not paste SQL into the dashboard, and do not reset the production database.
 

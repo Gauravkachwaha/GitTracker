@@ -113,6 +113,8 @@ versions/version 3/       Version 3 notes, one file per commit
    - `supabase/migrations/20261226120000_phase9_mentor_meetings.sql`
    - `supabase/migrations/20261226180000_mentor_default_meeting_url.sql`
    - `supabase/migrations/20261226200000_mentor_meeting_all_orgs.sql`
+   - `supabase/migrations/20261228120000_phase10_additional_students.sql`
+   - `supabase/migrations/20261228140000_additional_student_membership.sql`
 
 5. Disable public registration in **Authentication → Providers → Email**. Keep anonymous sign-ins disabled.
 
@@ -184,8 +186,9 @@ From `frontend/`:
 - Administrators invite mentors from `/mentors`. The function sends an email invitation so the mentor sets their own password at `/setup-password`. Permanent passwords are never shown to administrators.
 - Administrators assign GSoC organizations to mentors from `/mentors`, `/mentors/:mentorId`, `/organizations`, or `/organizations/:organizationId`. An organization can have only one active mentor. Removing or changing an assignment keeps the previous row as history.
 - A student appears in a mentor workspace when that student has mapped pull request, issue, or commit activity in an organization assigned to the mentor. The same student can appear under more than one organization.
-- Mentors can read cohort student activity and GSoC organisation mapping. Mentoring writes stay limited to students in currently assigned organizations.
-- Mentors open `/mentor` for assigned-organization reviews and goals, `/mentor/activity` for cohort student activity, `/mentor/students` for students grouped by assigned organization, `/mentor/calendar` for weekly student meetings, `/mentor/organizations` for assigned organizations, and `/mentor/gsoc-organizations` for the read-only GSoC organisation list. GSoC mode is available in the mentor header.
+- Mentors can also add existing students as additional mentoring students. That relationship is separate from organization membership and does not grant organization pull request review permissions.
+- Mentors can read cohort student activity and GSoC organisation mapping. Mentoring writes stay limited to organization students and the mentor's additional students.
+- Mentors open `/mentor` for assigned-organization reviews and goals, `/mentor/activity` for cohort student activity, `/mentor/students` for organization students and additional students, `/mentor/calendar` for weekly student meetings, `/mentor/organizations` for assigned organizations, and `/mentor/gsoc-organizations` for the read-only GSoC organisation list. GSoC mode is available in the mentor header.
 - Mentor meetings belong to one mentor and one student. A meeting can be mapped to one assigned organization or to All orgs. Cancelled meetings stay in history. Administrators can inspect a mentor calendar from `/mentors/:mentorId` and cannot create, edit, reschedule, cancel, or complete those meetings. A mentor can save one master Meet link and use it as the default for meetings.
 - Mentors mark stored pull requests reviewed or pending from the organization-scoped student workspace. Review status is independent of GitHub open, closed, or merged state, and every change is kept in review history.
 - Administrators can inspect mentor review progress from a mentor detail page.
@@ -194,7 +197,7 @@ From `frontend/`:
 
 ## Database
 
-Milestone 1 creates `admins`, `cohorts`, `students`, `repositories`, `pull_requests`, `issues`, `commits`, `reviews`, `daily_snapshots`, `sync_runs`, and `student_sync_states`. GSoC mode adds `gsoc_organizations` and `gsoc_repositories`. Mentor authentication adds `mentors`. Earlier student allocation added `mentor_students`. Organization allocation adds `mentor_organizations`. Manual mentor review tracking adds `mentor_pr_reviews` and `mentor_pr_review_events`. Mentoring records add `mentor_student_notes` and `mentor_student_goals`. Mentor meetings add `mentor_meetings` and `mentor_meeting_events`. Google Calendar tokens stay in `mentor_google_calendar_tokens`, which authenticated clients cannot read.
+Milestone 1 creates `admins`, `cohorts`, `students`, `repositories`, `pull_requests`, `issues`, `commits`, `reviews`, `daily_snapshots`, `sync_runs`, and `student_sync_states`. GSoC mode adds `gsoc_organizations` and `gsoc_repositories`. Mentor authentication adds `mentors`. Earlier student allocation added `mentor_students`. Organization allocation adds `mentor_organizations`. Manual mentor review tracking adds `mentor_pr_reviews` and `mentor_pr_review_events`. Mentoring records add `mentor_student_notes` and `mentor_student_goals`. Mentor meetings add `mentor_meetings` and `mentor_meeting_events`. Additional mentoring students add `mentor_additional_students`. Google Calendar tokens stay in `mentor_google_calendar_tokens`, which authenticated clients cannot read.
 
 `students.github_user_id` is the long-term GitHub identity because usernames can change.
 

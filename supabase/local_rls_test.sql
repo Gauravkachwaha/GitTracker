@@ -1017,34 +1017,28 @@ BEGIN
     RAISE EXCEPTION 'previous mentor lost access to their own historical notes';
   END IF;
 
-  BEGIN
-    UPDATE public.mentor_student_notes
-    SET content = 'Changed after reassignment.'
-    WHERE student_id = COALESCE(student_one, (SELECT student_id FROM public.mentor_student_notes LIMIT 1));
-    IF FOUND THEN
-      RAISE EXCEPTION 'previous mentor could still edit a reassigned student note';
-    END IF;
-  EXCEPTION
-    WHEN insufficient_privilege THEN
-      NULL;
-  END;
+  SELECT count(*) INTO note_count
+  FROM public.mentor_additional_students
+  WHERE student_id = student_one AND is_active;
+  IF note_count <> 1 THEN
+    RAISE EXCEPTION 'student with mentoring history was not kept as an additional student after organization reassignment';
+  END IF;
 
-  BEGIN
-    INSERT INTO public.mentor_student_notes (mentor_id, student_id, organization_id, note_type, content)
-    VALUES (
-      public.current_mentor_id(),
-      COALESCE(student_one, (SELECT student_id FROM public.mentor_student_notes LIMIT 1)),
-      (SELECT id FROM public.gsoc_organizations WHERE name = 'Org A'),
-      'general',
-      'Should not be stored after reassignment.'
-    );
-    RAISE EXCEPTION 'previous mentor could create a note after reassignment';
-  EXCEPTION
-    WHEN insufficient_privilege THEN
-      NULL;
-    WHEN check_violation THEN
-      NULL;
-  END;
+  UPDATE public.mentor_student_notes
+  SET content = 'Changed after reassignment as an additional student.'
+  WHERE student_id = COALESCE(student_one, (SELECT student_id FROM public.mentor_student_notes LIMIT 1));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'previous mentor could not continue notes after organization reassignment';
+  END IF;
+
+  INSERT INTO public.mentor_student_notes (mentor_id, student_id, organization_id, note_type, content)
+  VALUES (
+    public.current_mentor_id(),
+    COALESCE(student_one, (SELECT student_id FROM public.mentor_student_notes LIMIT 1)),
+    (SELECT id FROM public.gsoc_organizations WHERE name = 'Org A'),
+    'general',
+    'Additional student note after organization reassignment.'
+  );
 END
 $$;
 RESET ROLE;
@@ -1081,7 +1075,7 @@ DECLARE
   note_count integer;
 BEGIN
   SELECT count(*) INTO note_count FROM public.mentor_student_notes;
-  IF note_count <> 2 THEN
+  IF note_count <> 3 THEN
     RAISE EXCEPTION 'admin could not inspect notes after reassignment';
   END IF;
 END
@@ -1749,6 +1743,189 @@ END
 $$;
 RESET ROLE;
 
+-- Phase 10 additional mentoring students.
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+INSERT INTO public.students (cohort_id, github_username, full_name)
+SELECT id, 'additional-one', 'Additional One'
+FROM public.cohorts
+WHERE name = 'Verification Cohort';
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', false);
+DO $$
+DECLARE
+  student_one uuid;
+  additional_student uuid;
+  mentor_one uuid;
+  added public.mentor_additional_students;
+  removed public.mentor_additional_students;
+  note public.mentor_student_notes;
+  goal public.mentor_student_goals;
+  meeting public.mentor_meetings;
+  relationship_count integer;
+BEGIN
+  SELECT id INTO student_one FROM public.students WHERE github_username = 'assigned-one';
+  SELECT id INTO additional_student FROM public.students WHERE github_username = 'additional-one';
+  mentor_one := public.current_mentor_id();
+
+  BEGIN
+    INSERT INTO public.mentor_additional_students (mentor_id, student_id)
+    VALUES (mentor_one, additional_student);
+    RAISE EXCEPTION 'mentor inserted an additional student row directly';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+
+  BEGIN
+    PERFORM public.add_mentor_additional_students(ARRAY[student_one]);
+    RAISE EXCEPTION 'mentor added an organization student as additional';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%organization student as additional%' THEN
+        RAISE;
+      END IF;
+  END;
+
+  SELECT * INTO added
+  FROM public.add_mentor_additional_students(ARRAY[additional_student]);
+  IF added.student_id <> additional_student OR added.is_active IS NOT TRUE THEN
+    RAISE EXCEPTION 'mentor could not add an additional student';
+  END IF;
+
+  BEGIN
+    PERFORM public.add_mentor_additional_students(ARRAY[additional_student]);
+    RAISE EXCEPTION 'mentor added the same additional student twice';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%same additional student twice%' THEN
+        RAISE;
+      END IF;
+  END;
+
+  INSERT INTO public.mentor_student_notes (mentor_id, student_id, organization_id, note_type, content)
+  VALUES (mentor_one, additional_student, NULL, 'general', 'Additional student note.')
+  RETURNING * INTO note;
+  IF note.organization_id IS NOT NULL THEN
+    RAISE EXCEPTION 'additional student note required an organization';
+  END IF;
+
+  INSERT INTO public.mentor_student_goals (mentor_id, student_id, organization_id, title, status, priority)
+  VALUES (mentor_one, additional_student, NULL, 'Additional student goal', 'pending', 'medium')
+  RETURNING * INTO goal;
+  IF goal.organization_id IS NOT NULL THEN
+    RAISE EXCEPTION 'additional student goal required an organization';
+  END IF;
+
+  meeting := public.create_mentor_meeting(
+    additional_student,
+    NULL,
+    '1:1 session with Additional One',
+    timestamptz '2026-12-31 04:30:00+00',
+    timestamptz '2026-12-31 05:00:00+00',
+    'Asia/Kolkata',
+    NULL,
+    NULL
+  );
+  IF meeting.student_id <> additional_student OR meeting.organization_id IS NOT NULL THEN
+    RAISE EXCEPTION 'mentor could not schedule a meeting for an additional student';
+  END IF;
+
+  SELECT count(*) INTO relationship_count
+  FROM public.mentor_organization_students
+  WHERE student_id = additional_student;
+  IF relationship_count <> 0 THEN
+    RAISE EXCEPTION 'additional student membership created organization membership';
+  END IF;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555555', false);
+DO $$
+DECLARE
+  additional_student uuid;
+  visible_count integer;
+BEGIN
+  SELECT id INTO additional_student FROM public.students WHERE github_username = 'additional-one';
+  SELECT count(*) INTO visible_count
+  FROM public.mentor_additional_students
+  WHERE student_id = additional_student;
+  IF visible_count <> 0 THEN
+    RAISE EXCEPTION 'another mentor could read a private additional student relationship';
+  END IF;
+
+  PERFORM public.add_mentor_additional_students(ARRAY[additional_student]);
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+DO $$
+DECLARE
+  additional_student uuid;
+  visible_count integer;
+BEGIN
+  SELECT id INTO additional_student FROM public.students WHERE github_username = 'additional-one';
+  SELECT count(*) INTO visible_count
+  FROM public.mentor_additional_students
+  WHERE student_id = additional_student AND is_active;
+  IF visible_count <> 2 THEN
+    RAISE EXCEPTION 'admin could not inspect additional student relationships';
+  END IF;
+
+  BEGIN
+    PERFORM public.add_mentor_additional_students(ARRAY[additional_student]);
+    RAISE EXCEPTION 'admin added an additional student through the mentor RPC';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%admin added an additional student%' THEN
+        RAISE;
+      END IF;
+  END;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', false);
+DO $$
+DECLARE
+  additional_student uuid;
+  mentor_one uuid;
+  removed public.mentor_additional_students;
+  note_count integer;
+  active_count integer;
+BEGIN
+  SELECT id INTO additional_student FROM public.students WHERE github_username = 'additional-one';
+  mentor_one := public.current_mentor_id();
+  removed := public.remove_mentor_additional_student(additional_student);
+  IF removed.is_active OR removed.removed_at IS NULL THEN
+    RAISE EXCEPTION 'removing an additional student did not deactivate the relationship';
+  END IF;
+
+  SELECT count(*) INTO note_count
+  FROM public.mentor_student_notes
+  WHERE mentor_id = mentor_one AND student_id = additional_student;
+  IF note_count < 1 THEN
+    RAISE EXCEPTION 'removing an additional student deleted mentoring history';
+  END IF;
+
+  PERFORM public.add_mentor_additional_students(ARRAY[additional_student]);
+  SELECT count(*) INTO active_count
+  FROM public.mentor_additional_students
+  WHERE mentor_id = mentor_one AND student_id = additional_student AND is_active;
+  IF active_count <> 1 THEN
+    RAISE EXCEPTION 'mentor could not add a previously removed additional student again';
+  END IF;
+END
+$$;
+RESET ROLE;
+
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
 DO $$
@@ -1758,6 +1935,10 @@ DECLARE
 BEGIN
   SELECT id INTO org_a FROM public.gsoc_organizations WHERE name = 'Org A';
   SELECT id INTO mentor_one FROM public.mentors WHERE email = 'mentor@example.com';
+  CREATE TEMP TABLE IF NOT EXISTS rls_mentor_ids (mentor_one uuid);
+  DELETE FROM rls_mentor_ids;
+  INSERT INTO rls_mentor_ids VALUES (mentor_one);
+  GRANT SELECT ON TABLE rls_mentor_ids TO authenticated;
   PERFORM public.unassign_organization_from_mentor(org_a);
 END
 $$;
@@ -1779,9 +1960,24 @@ BEGIN
   SELECT id INTO student_one FROM public.students WHERE github_username = 'assigned-one';
   SELECT id INTO org_a FROM public.gsoc_organizations WHERE name = 'Org A';
 
+  SELECT count(*) INTO meeting_count
+  FROM public.mentor_additional_students
+  WHERE student_id = student_one AND is_active;
+  IF meeting_count <> 1 THEN
+    RAISE EXCEPTION 'student with mentoring history was not kept as an additional student after organization unassignment';
+  END IF;
+
+  SELECT count(*) INTO meeting_count
+  FROM public.mentor_additional_students
+  WHERE student_id = (SELECT id FROM public.students WHERE github_username = 'assigned-two')
+    AND is_active;
+  IF meeting_count <> 0 THEN
+    RAISE EXCEPTION 'student without mentoring history was added as an additional student after organization unassignment';
+  END IF;
+
   BEGIN
     PERFORM public.create_mentor_meeting(
-      student_one,
+      (SELECT id FROM public.students WHERE github_username = 'assigned-two'),
       org_a,
       'Meeting after unassignment',
       timestamptz '2026-12-30 04:30:00+00',
@@ -1798,21 +1994,44 @@ BEGIN
       END IF;
   END;
 
+  PERFORM public.create_mentor_meeting(
+    student_one,
+    org_a,
+    'Additional student organization meeting after unassignment',
+    timestamptz '2026-12-30 04:30:00+00',
+    timestamptz '2026-12-30 05:00:00+00',
+    'Asia/Kolkata',
+    NULL,
+    NULL
+  );
+
+  PERFORM public.create_mentor_meeting(
+    student_one,
+    NULL,
+    'Additional student meeting after unassignment',
+    timestamptz '2026-12-30 09:00:00+00',
+    timestamptz '2026-12-30 09:30:00+00',
+    'Asia/Kolkata',
+    NULL,
+    NULL
+  );
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555555', false);
+DO $$
+DECLARE
+  mentor_one uuid;
+BEGIN
+  SELECT rls_mentor_ids.mentor_one INTO mentor_one FROM rls_mentor_ids;
   BEGIN
-    PERFORM public.create_mentor_meeting(
-      student_one,
-      NULL,
-      'All orgs meeting after unassignment',
-      timestamptz '2026-12-30 09:00:00+00',
-      timestamptz '2026-12-30 09:30:00+00',
-      'Asia/Kolkata',
-      NULL,
-      NULL
-    );
-    RAISE EXCEPTION 'mentor created an all orgs meeting after organization unassignment';
+    PERFORM public.reconcile_mentor_additional_students(mentor_one);
+    RAISE EXCEPTION 'another mentor reconciled a private additional student list';
   EXCEPTION
     WHEN raise_exception THEN
-      IF SQLERRM LIKE '%all orgs meeting after organization unassignment%' THEN
+      IF SQLERRM LIKE '%private additional student list%' THEN
         RAISE;
       END IF;
   END;
@@ -1826,6 +2045,43 @@ SELECT public.assign_organization_to_mentor(
   (SELECT id FROM public.gsoc_organizations WHERE name = 'Org A'),
   (SELECT id FROM public.mentors WHERE email = 'mentor@example.com')
 );
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', false);
+DO $$
+DECLARE
+  student_one uuid;
+  additional_count integer;
+  organization_count integer;
+BEGIN
+  SELECT id INTO student_one FROM public.students WHERE github_username = 'assigned-one';
+
+  SELECT count(*) INTO additional_count
+  FROM public.mentor_additional_students
+  WHERE student_id = student_one AND is_active;
+  IF additional_count <> 1 THEN
+    RAISE EXCEPTION 'additional student history was dropped after the organization was assigned again';
+  END IF;
+
+  SELECT count(*) INTO organization_count
+  FROM public.mentor_organization_students
+  WHERE student_id = student_one;
+  IF organization_count < 1 THEN
+    RAISE EXCEPTION 'reassigned organization student membership was not restored';
+  END IF;
+
+  BEGIN
+    PERFORM public.add_mentor_additional_students(ARRAY[student_one]);
+    RAISE EXCEPTION 'mentor added a current organization student as additional';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%current organization student as additional%' THEN
+        RAISE;
+      END IF;
+  END;
+END
+$$;
 RESET ROLE;
 
 SELECT 'rls checks passed' AS result;

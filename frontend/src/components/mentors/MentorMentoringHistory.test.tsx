@@ -145,4 +145,22 @@ describe("MentorMentoringHistory", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show less" }))
     expect(screen.queryByText("Note four")).not.toBeInTheDocument()
   })
+
+  it("shows each note author's mentor name", () => {
+    render(
+      <MentorMentoringHistory
+        notes={[
+          note({ id: "one", title: "Note one", created_at: "2026-12-22T10:00:00.000Z", mentor_id: "mentor-1" }),
+          note({ id: "two", title: "Note two", created_at: "2026-12-21T10:00:00.000Z", mentor_id: "mentor-2" }),
+        ]}
+        studentId="student-1"
+        authorNames={{ "mentor-1": "Priya Shah", "mentor-2": "Eshaan Walia" }}
+        title="Mentoring notes"
+      />,
+    )
+
+    expect(screen.getByRole("heading", { name: "Mentoring notes" })).toBeInTheDocument()
+    expect(screen.getByText("Given by: Priya Shah")).toBeInTheDocument()
+    expect(screen.getByText("Given by: Eshaan Walia")).toBeInTheDocument()
+  })
 })

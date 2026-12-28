@@ -67,18 +67,54 @@ export function isDateInRange(value: string | null | undefined, range: DateRange
   return true
 }
 
+const DISPLAY_TIMEZONE = "Asia/Kolkata"
+
+function displayDate(value: string): Date | null {
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00.000Z`) : new Date(value)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function istParts(value: string): { date: string; time: string } | null {
+  const parsed = displayDate(value)
+  if (!parsed) {
+    return null
+  }
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: DISPLAY_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+  const parts = Object.fromEntries(formatter.formatToParts(parsed).map((part) => [part.type, part.value]))
+  const hour = parts.hour === "24" ? "00" : parts.hour
+  if (!parts.day || !parts.month || !parts.year || !hour || !parts.minute) {
+    return null
+  }
+  return {
+    date: `${parts.day}/${parts.month}/${parts.year}`,
+    time: `${hour.padStart(2, "0")}:${parts.minute.padStart(2, "0")}`,
+  }
+}
+
 export function formatUtcDate(value: string | null | undefined): string {
   if (!value) {
     return "—"
   }
-  return value.slice(0, 10)
+  return istParts(value)?.date ?? value.slice(0, 10)
 }
 
 export function formatUtcDateTime(value: string | null | undefined): string {
   if (!value) {
     return "—"
   }
-  return `${value.slice(0, 10)} ${value.slice(11, 16)} UTC`
+  const parts = istParts(value)
+  if (!parts) {
+    return "—"
+  }
+  return `${parts.date} ${parts.time} IST`
 }
 
 export function eachUtcDate(start: string, end: string): string[] {

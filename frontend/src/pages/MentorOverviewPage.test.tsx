@@ -7,6 +7,7 @@ import { GsocModeProvider } from "@/hooks/GsocModeProvider"
 import { MentorOverviewPage } from "@/pages/MentorOverviewPage"
 import { listRecentActivity } from "@/services/activity"
 import { listCohorts } from "@/services/cohorts"
+import { listMentorAdditionalStudents } from "@/services/mentor-additional-students"
 import { listMentorOrganizationStudents } from "@/services/organizations"
 import { listRepositories } from "@/services/repositories"
 import { listLifetimeActivitySnapshots, listSnapshots } from "@/services/snapshots"
@@ -43,6 +44,10 @@ vi.mock("@/services/activity", () => ({
 
 vi.mock("@/services/organizations", () => ({
   listMentorOrganizationStudents: vi.fn(),
+}))
+
+vi.mock("@/services/mentor-additional-students", () => ({
+  listMentorAdditionalStudents: vi.fn(),
 }))
 
 vi.mock("@/services/sync", () => ({
@@ -157,6 +162,7 @@ describe("MentorOverviewPage", () => {
       student("student-1", "Ada Lovelace", "adalovelace"),
       student("student-2", "Grace Hopper", "ghopper"),
     ])
+    vi.mocked(listMentorAdditionalStudents).mockResolvedValue([])
     vi.mocked(listMentorOrganizationStudents).mockResolvedValue([
       {
         mentor_id: "mentor-1",

@@ -48,14 +48,18 @@ export function MentorGoalsSection({
   canEdit = false,
   onChanged,
   sectionId = "goals",
+  authorNames,
+  emptyDescription,
 }: {
   goals: MentorStudentGoal[]
-  mentorId: string
+  mentorId?: string
   studentId: string
   organizationId?: string | null
   canEdit?: boolean
   onChanged?: () => void
   sectionId?: string
+  authorNames?: Record<string, string>
+  emptyDescription?: string
 }) {
   const [filter, setFilter] = useState<GoalStatusFilter>("all")
   const [formOpen, setFormOpen] = useState(false)
@@ -79,7 +83,10 @@ export function MentorGoalsSection({
         await updateMentorStudentGoal(editing.id, values)
         setNotice("Goal updated.")
       } else {
-        if (!organizationId) {
+        if (!mentorId) {
+          throw new Error("Goals require a mentor.")
+        }
+        if (organizationId === undefined) {
           throw new Error("Goals require an organization.")
         }
         await createMentorStudentGoal({
@@ -180,7 +187,7 @@ export function MentorGoalsSection({
           title="No goals yet"
           description={
             goals.length === 0
-              ? "Add a goal to track the next step for this student."
+              ? (emptyDescription ?? "Add a goal to track the next step for this student.")
               : "No goals match the current status filter."
           }
         />
@@ -216,6 +223,11 @@ export function MentorGoalsSection({
                     Due {formatUtcDate(goal.due_date)}
                     {goal.completed_at ? ` · Completed ${formatUtcDateTime(goal.completed_at)}` : ""}
                   </p>
+                  {authorNames ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Given by: {authorNames[goal.mentor_id] || "Unknown mentor"}
+                    </p>
+                  ) : null}
                 </CardContent>
                 {canEdit ? (
                   <CardFooter className="mt-auto flex flex-wrap gap-2 bg-transparent">

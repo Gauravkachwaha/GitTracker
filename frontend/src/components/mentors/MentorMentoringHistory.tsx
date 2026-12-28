@@ -35,18 +35,24 @@ export function MentorMentoringHistory({
   studentId,
   organizationId,
   authorName,
+  authorNames,
   canEdit = false,
   onChanged,
   sectionId = "mentoring-history",
+  title = "Mentoring History",
+  emptyDescription,
 }: {
   notes: MentorStudentNote[]
-  mentorId: string
+  mentorId?: string
   studentId: string
   organizationId?: string | null
-  authorName: string
+  authorName?: string
+  authorNames?: Record<string, string>
   canEdit?: boolean
   onChanged?: () => void
   sectionId?: string
+  title?: string
+  emptyDescription?: string
 }) {
   const [filter, setFilter] = useState<NoteTypeFilter>("all")
   const [formOpen, setFormOpen] = useState(false)
@@ -73,7 +79,10 @@ export function MentorMentoringHistory({
         await updateMentorStudentNote(editing.id, values)
         setNotice("Mentoring note updated.")
       } else {
-        if (!organizationId) {
+        if (!mentorId) {
+          throw new Error("Mentoring notes require a mentor.")
+        }
+        if (organizationId === undefined) {
           throw new Error("Mentoring notes require an organization.")
         }
         await createMentorStudentNote({
@@ -115,7 +124,7 @@ export function MentorMentoringHistory({
   return (
     <section id={sectionId} className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <h3 className="text-lg font-semibold">Mentoring History</h3>
+        <h3 className="text-lg font-semibold">{title}</h3>
         <div className="flex flex-wrap items-end gap-3">
           <FilterSelect
             label="Category"
@@ -157,7 +166,8 @@ export function MentorMentoringHistory({
           title="No mentoring notes yet"
           description={
             notes.length === 0
-              ? "No mentoring notes yet. Add your first observation to start tracking this student's progress."
+              ? (emptyDescription ??
+                "No mentoring notes yet. Add your first observation to start tracking this student's progress.")
               : "No notes match the current category filter."
           }
         />
@@ -171,12 +181,19 @@ export function MentorMentoringHistory({
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{noteTypeLabel(note.note_type)}</Badge>
                   <p className="text-xs text-muted-foreground">
-                    {formatUtcDateTime(note.created_at)} · {authorName}
+                    {authorNames
+                      ? formatUtcDateTime(note.created_at)
+                      : `${formatUtcDateTime(note.created_at)} · ${authorName || "Unknown mentor"}`}
                   </p>
                 </div>
               </CardHeader>
               <CardContent className="min-h-0 flex-1 overflow-y-auto">
                 <p className="whitespace-pre-wrap text-sm">{note.content}</p>
+                {authorNames ? (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Given by: {authorNames[note.mentor_id] || "Unknown mentor"}
+                  </p>
+                ) : null}
               </CardContent>
               {canEdit ? (
                 <CardFooter className="mt-auto flex gap-2 bg-transparent">

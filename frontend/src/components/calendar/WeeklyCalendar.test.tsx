@@ -12,8 +12,8 @@ const meeting: MentorMeetingView = {
   organization_id: "org-1",
   title: "1:1 session with Ada Lovelace",
   description: null,
-  start_at: "2026-12-21T04:30:00.000Z",
-  end_at: "2026-12-21T05:00:00.000Z",
+  start_at: "2026-12-21T06:30:00.000Z",
+  end_at: "2026-12-21T07:00:00.000Z",
   timezone: "Asia/Kolkata",
   status: "scheduled",
   meeting_url: null,
@@ -31,7 +31,7 @@ const meeting: MentorMeetingView = {
 }
 
 describe("WeeklyCalendar", () => {
-  it("starts at 10:00 and keeps every hour through the next 10:00", () => {
+  it("starts at 12:00 and keeps every hour through the next 12:00", () => {
     render(
       <WeeklyCalendar
         weekStart="2026-12-21"
@@ -45,10 +45,10 @@ describe("WeeklyCalendar", () => {
     )
 
     const hourLabels = screen.getAllByText(/^\d{2}:00$/).map((node) => node.textContent)
-    expect(hourLabels[0]).toBe("10:00")
+    expect(hourLabels[0]).toBe("12:00")
     expect(hourLabels).toContain("00:00")
-    expect(hourLabels).toContain("09:00")
-    expect(hourLabels.at(-1)).toBe("10:00")
+    expect(hourLabels).toContain("11:00")
+    expect(hourLabels.at(-1)).toBe("12:00")
     expect(screen.queryByRole("button", { name: "Show full day" })).not.toBeInTheDocument()
     expect(screen.getByTestId("calendar-time-grid")).toHaveProperty("scrollTop", 0)
     expect(screen.getByTestId("calendar-sidebar")).toBeInTheDocument()
@@ -69,7 +69,7 @@ describe("WeeklyCalendar", () => {
       />,
     )
 
-    const card = screen.getByRole("button", { name: /10:00 1:1 session with Ada Lovelace/ })
+    const card = screen.getByRole("button", { name: /12:00 1:1 session with Ada Lovelace/ })
     expect(card).toHaveStyle({ height: `${CALENDAR_PX_PER_HOUR / 2}px`, top: "0px" })
   })
 })

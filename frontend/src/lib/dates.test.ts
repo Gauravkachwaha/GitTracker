@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  formatUtcDate,
+  formatUtcDateTime,
   isDateInRange,
   previousRange,
   rangeFromPreset,
@@ -40,5 +42,14 @@ describe("date-range filtering", () => {
       end: "2026-12-13",
     })
     expect(previousRange(rangeFromPreset("all"))).toBeNull()
+  })
+
+  it("formats dates and times in IST as day/month/year", () => {
+    expect(formatUtcDate("2026-12-26")).toBe("26/12/2026")
+    expect(formatUtcDate("2026-12-26T18:39:14.241Z")).toBe("27/12/2026")
+    expect(formatUtcDate(null)).toBe("—")
+    expect(formatUtcDateTime("2026-12-20T10:00:00.000Z")).toBe("20/12/2026 15:30 IST")
+    expect(formatUtcDateTime("2026-12-26T18:39:14.241Z")).toBe("27/12/2026 00:09 IST")
+    expect(formatUtcDateTime(undefined)).toBe("—")
   })
 })

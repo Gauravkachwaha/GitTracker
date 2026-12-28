@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MentorStudentPage } from "@/pages/MentorStudentPage"
+import { loadAdditionalMentorStudentWorkspace } from "@/services/mentor-additional-students"
+import { listMentorStudentMeetings } from "@/services/mentor-meetings"
 import {
   loadAdminMentorStudentActivity,
   loadMentorOrganizationStudentWorkspace,
@@ -27,6 +29,14 @@ vi.mock("@/services/mentor-organization-workspace", async () => {
     loadAdminMentorStudentActivity: vi.fn(),
   }
 })
+
+vi.mock("@/services/mentor-additional-students", () => ({
+  loadAdditionalMentorStudentWorkspace: vi.fn(),
+}))
+
+vi.mock("@/services/mentor-meetings", () => ({
+  listMentorStudentMeetings: vi.fn(),
+}))
 
 function mentorAuth(): AuthContextValue {
   return {
@@ -85,6 +95,8 @@ describe("MentorStudentPage", () => {
     useAuthMock.mockReturnValue(mentorAuth())
     vi.mocked(loadMentorOrganizationStudentWorkspace).mockResolvedValue(null)
     vi.mocked(loadAdminMentorStudentActivity).mockResolvedValue([])
+    vi.mocked(loadAdditionalMentorStudentWorkspace).mockResolvedValue(null)
+    vi.mocked(listMentorStudentMeetings).mockResolvedValue([])
     HTMLElement.prototype.hasPointerCapture = () => false
     HTMLElement.prototype.setPointerCapture = () => {}
     HTMLElement.prototype.releasePointerCapture = () => {}
@@ -250,7 +262,8 @@ describe("MentorStudentPage", () => {
     expect(screen.getByText("Total PRs in NumFOCUS")).toBeInTheDocument()
     expect(screen.queryByText("Total PRs")).not.toBeInTheDocument()
     expect(screen.getByText("PRs reviewed")).toBeInTheDocument()
-    expect(screen.getByText("Meets taken")).toBeInTheDocument()
+    expect(screen.getByText("Last meet on")).toBeInTheDocument()
+    expect(screen.queryByText("Meets taken")).not.toBeInTheDocument()
     expect(screen.queryByText("Pending goals")).not.toBeInTheDocument()
     expect(screen.queryByText("undefined")).not.toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: "Open change" })[0]).toHaveAttribute(
@@ -274,6 +287,9 @@ describe("MentorStudentPage", () => {
     expect(screen.getByRole("heading", { name: "Mentoring History" })).toBeInTheDocument()
     expect(screen.getByText("Opened first pull request")).toBeInTheDocument()
     expect(screen.getByText("Mentoring notes")).toBeInTheDocument()
+    const organizations = screen.getByRole("heading", { name: "Organizations and repositories" })
+    const goals = screen.getByRole("heading", { name: "Goals" })
+    expect(organizations.compareDocumentPosition(goals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("shows empty states when an assigned student has no stored activity", async () => {
@@ -505,6 +521,11 @@ describe("MentorStudentPage", () => {
     expect(screen.getByText("NumFOCUS note")).toBeInTheDocument()
     expect(screen.getByText("FOSSASIA note")).toBeInTheDocument()
     expect(screen.getByText("Total PRs in Priya Shah orgs")).toBeInTheDocument()
+    const goals = screen.getByRole("heading", { name: "Goals" })
+    const history = screen.getByRole("heading", { name: "Mentoring History" })
+    const organizations = screen.getByRole("heading", { name: "Organizations and repositories" })
+    expect(goals.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(history.compareDocumentPosition(organizations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Mark #\d+ as reviewed/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Add remark" })).not.toBeInTheDocument()
 
@@ -516,5 +537,82 @@ describe("MentorStudentPage", () => {
     expect(screen.getByRole("button", { name: "Add remark" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add goal" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Mark #\d+ as reviewed/ })).toBeInTheDocument()
+  })
+
+  it("opens an additional student mentoring profile without pull request review", async () => {
+    vi.mocked(loadAdditionalMentorStudentWorkspace).mockResolvedValue({
+      student: {
+        id: "student-2",
+        full_name: "Grace Hopper",
+        github_username: "ghopper",
+        github_name: null,
+        profile_url: "https://github.com/ghopper",
+        avatar_url: null,
+        is_active: true,
+        cohort_id: "cohort-1",
+        enrolled_at: "2026-01-15T00:00:00.000Z",
+        cohorts: null,
+        assigned_at: "2026-12-22T00:00:00.000Z",
+      },
+      organizationId: "additional",
+      organizationName: "Additional student",
+      stats: {
+        totalPullRequests: 1,
+        openPullRequests: 1,
+        mergedPullRequests: 0,
+        closedPullRequests: 0,
+        totalIssues: 0,
+        openIssues: 0,
+        closedIssues: 0,
+        totalCommits: 0,
+        organizationCount: 0,
+        lastActivityAt: null,
+      },
+      organizations: [],
+      pullRequests: [
+        {
+          ...pullRequest({
+            id: "pr-open",
+            title: "Open change",
+            state: "open",
+            is_merged: false,
+            student_id: "student-2",
+          }),
+          mentorReview: null,
+          reviewEvents: [],
+        },
+      ],
+      issues: [],
+      commits: [],
+      recentActivity: [],
+      notes: [],
+      goals: [],
+      mentoringSummary: {
+        totalGoals: 0,
+        completedGoals: 0,
+        pendingGoals: 0,
+        overdueGoals: 0,
+        reviewedPullRequests: 0,
+        totalNotes: 0,
+        lastMentoringUpdate: null,
+      },
+    })
+
+    render(
+      <MemoryRouter initialEntries={["/mentor/students/student-2"]}>
+        <Routes>
+          <Route path="/mentor/students/:studentId" element={<MentorStudentPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole("heading", { name: "Grace Hopper" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add remark" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add goal" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Mark #\d+ as reviewed/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Schedule meeting" })).toHaveAttribute(
+      "href",
+      "/mentor/calendar?student=student-2&organization=none",
+    )
   })
 })
