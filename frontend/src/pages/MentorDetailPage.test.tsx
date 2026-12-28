@@ -30,6 +30,11 @@ vi.mock("@/services/organizations", () => ({
   unassignOrganizationFromMentor: vi.fn(),
 }))
 
+vi.mock("@/services/mentor-meetings", () => ({
+  listMentorMeetings: vi.fn().mockResolvedValue([]),
+  upcomingMeetings: () => [],
+}))
+
 function renderPage(path = "/mentors/mentor-1") {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -120,5 +125,17 @@ describe("MentorDetailPage", () => {
 
     await user.click(screen.getByRole("link", { name: /Ada Lovelace/ }))
     expect(await screen.findByText("Mentor student activity")).toBeInTheDocument()
+  })
+
+  it("shows a read-only mentor calendar", async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    expect(await screen.findByRole("tab", { name: "Calendar" })).toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Calendar" }))
+    expect(screen.getByText("Previous week")).toBeInTheDocument()
+    expect(screen.getByText("Today")).toBeInTheDocument()
+    expect(screen.getByText("Next week")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Schedule meeting" })).not.toBeInTheDocument()
   })
 })

@@ -55,6 +55,9 @@ The hosted project already needs these migrations, in filename order:
 - `supabase/migrations/20261223120000_phase7_role_dashboards.sql`
 - `supabase/migrations/20261223130000_phase7_active_admin_rpcs.sql`
 - `supabase/migrations/20261224100000_phase8_organization_mentoring.sql`
+- `supabase/migrations/20261226120000_phase9_mentor_meetings.sql`
+- `supabase/migrations/20261226180000_mentor_default_meeting_url.sql`
+- `supabase/migrations/20261226200000_mentor_meeting_all_orgs.sql`
 
 Apply them with the Supabase CLI. Do not paste SQL into the dashboard, and do not reset the production database.
 
@@ -71,7 +74,26 @@ Deploy the mentor provisioning function after the mentors migrations are applied
 ```bash
 npx supabase functions deploy provision-mentor --remote=lyiuhlskkfeovzmgcltm --yes
 npx supabase functions deploy manage-admins --remote=lyiuhlskkfeovzmgcltm --yes
+npx supabase functions deploy mentor-google-calendar --remote=lyiuhlskkfeovzmgcltm --yes --no-verify-jwt
 ```
+
+The calendar function must allow unauthenticated GET requests because Google redirects the OAuth callback to it. POST actions still verify the mentor JWT in the function.
+
+Mentor meetings work without Google Calendar. To generate Meet links:
+
+1. In Google Cloud Console, create or select a project.
+2. Enable **Google Calendar API**.
+3. Configure the OAuth consent screen. Add the scopes `https://www.googleapis.com/auth/calendar.events` and `https://www.googleapis.com/auth/userinfo.email`.
+4. Create an OAuth client of type **Web application**.
+5. Add this authorized redirect URI:
+   - `https://lyiuhlskkfeovzmgcltm.supabase.co/functions/v1/mentor-google-calendar`
+6. Store the client credentials as Edge Function secrets. Do not add them to Vercel or any `VITE_` variable.
+
+```bash
+npx supabase secrets set GOOGLE_CLIENT_ID=your-client-id GOOGLE_CLIENT_SECRET=your-client-secret --remote=lyiuhlskkfeovzmgcltm
+```
+
+Until those secrets are set, mentors can still schedule meetings and paste a Meet URL manually.
 
 The function uses the hosted `SUPABASE_SERVICE_ROLE_KEY` on the server. Do not add that key to Vercel or any `VITE_` variable. Adding a mentor sends an Auth invitation email. Configure Auth email delivery, and add these redirect URLs under **Authentication → URL Configuration**:
 

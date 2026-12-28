@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { NavLink, Outlet } from "react-router-dom"
-import { Building2, LayoutDashboard, LogOut, Menu, Users, UserRound } from "lucide-react"
+import { Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Users, UserRound } from "lucide-react"
 
 import { GsocModeToggle } from "@/components/gsoc/GsocModeToggle"
 import { AppBrand } from "@/components/layout/AppBrand"
@@ -21,6 +21,7 @@ const navItems = [
   { to: "/mentor", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/mentor/activity", label: "Student Activity", icon: Users, end: false },
   { to: "/mentor/students", label: "My Students", icon: UserRound, end: false },
+  { to: "/mentor/calendar", label: "Calendar", icon: CalendarDays, end: false },
   { to: "/mentor/organizations", label: "Organizations", icon: Building2, end: false },
   { to: "/mentor/gsoc-organizations", label: "GSoC organisations", icon: Building2, end: false },
 ]

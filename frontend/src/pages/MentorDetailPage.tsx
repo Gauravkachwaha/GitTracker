@@ -1,6 +1,9 @@
 import { useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 
+import { MeetingDetailDialog } from "@/components/calendar/MeetingDetailDialog"
+import { UpcomingMeetings } from "@/components/calendar/UpcomingMeetings"
+import { WeeklyCalendar } from "@/components/calendar/WeeklyCalendar"
 import { MetricCards } from "@/components/dashboard/MetricCards"
 import { ActiveBadge } from "@/components/dashboard/StatusBadge"
 import { EmptyState } from "@/components/layout/EmptyState"
@@ -26,13 +29,21 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAsync } from "@/hooks/useAsync"
 import { formatUtcDate, formatUtcDateTime } from "@/lib/dates"
+import {
+  DEFAULT_MEETING_TIMEZONE,
+  addCalendarDays,
+  startOfWeekMonday,
+  zonedParts,
+} from "@/lib/meeting-calendar"
 import { pageCount, paginate } from "@/lib/pagination"
 import {
   adminMentorStudentPath,
   loadAdminMentorOrganizationMonitoring,
   uniqueAdminMentorStudents,
 } from "@/services/mentor-organization-workspace"
+import { listMentorMeetings, upcomingMeetings } from "@/services/mentor-meetings"
 import { getMentor, setMentorActive, updateMentor } from "@/services/mentors"
+import type { MentorMeetingView } from "@/types/meetings"
 import {
   assignOrganizationToMentor,
   listOrganizationDirectory,
@@ -54,6 +65,10 @@ export function MentorDetailPage() {
   const [removeTarget, setRemoveTarget] = useState<{ organizationId: string; name: string } | null>(null)
   const [removing, setRemoving] = useState(false)
   const [historyPage, setHistoryPage] = useState(1)
+  const [weekStart, setWeekStart] = useState(() =>
+    startOfWeekMonday(zonedParts(new Date(), DEFAULT_MEETING_TIMEZONE).isoDate),
+  )
+  const [selectedMeeting, setSelectedMeeting] = useState<MentorMeetingView | null>(null)
 
   const state = useAsync(async () => {
     if (!mentorId) {
@@ -63,13 +78,15 @@ export function MentorDetailPage() {
     if (!mentor) {
       throw new Error("Mentor not found.")
     }
-    const [monitoring, directory] = await Promise.all([
+    const [monitoring, directory, meetings] = await Promise.all([
       loadAdminMentorOrganizationMonitoring(mentor.id),
       listOrganizationDirectory(),
+      listMentorMeetings(mentor.id),
     ])
     return {
       mentor,
       monitoring,
+      meetings,
       unassigned: directory.filter((row) => !row.mentor_id),
       directoryById: new Map(directory.map((row) => [row.organization_id, row])),
     }
@@ -175,7 +192,7 @@ export function MentorDetailPage() {
     )
   }
 
-  const { mentor, monitoring, unassigned, directoryById } = state.data
+  const { mentor, monitoring, meetings, unassigned, directoryById } = state.data
   const historyPageSize = 15
   const safeHistoryPage = Math.min(historyPage, pageCount(monitoring.assignmentHistory.length, historyPageSize))
   const pagedHistory = paginate(monitoring.assignmentHistory, safeHistoryPage, historyPageSize)
@@ -211,6 +228,7 @@ export function MentorDetailPage() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="students">Students</TabsTrigger>
           <TabsTrigger value="organizations">Organizations</TabsTrigger>
+          <TabsTrigger value="calendar">Calendar</TabsTrigger>
           <TabsTrigger value="history">Assignment history</TabsTrigger>
         </TabsList>
 
@@ -255,6 +273,7 @@ export function MentorDetailPage() {
               { label: "Goals created", value: String(monitoring.goalCount) },
             ]}
           />
+          <UpcomingMeetings meetings={upcomingMeetings(meetings)} />
         </TabsContent>
 
         <TabsContent value="students" className="space-y-4">
@@ -392,6 +411,35 @@ export function MentorDetailPage() {
               </Table>
             )}
           </section>
+        </TabsContent>
+
+        <TabsContent value="calendar" className="space-y-4">
+          <WeeklyCalendar
+            weekStart={weekStart}
+            timeZone={DEFAULT_MEETING_TIMEZONE}
+            meetings={meetings.filter((meeting) => {
+              const day = zonedParts(meeting.start_at, DEFAULT_MEETING_TIMEZONE).isoDate
+              return day >= weekStart && day < addCalendarDays(weekStart, 7)
+            })}
+            readOnly
+            onPreviousWeek={() => setWeekStart((current) => addCalendarDays(current, -7))}
+            onNextWeek={() => setWeekStart((current) => addCalendarDays(current, 7))}
+            onToday={() => setWeekStart(startOfWeekMonday(zonedParts(new Date(), DEFAULT_MEETING_TIMEZONE).isoDate))}
+            onSelectDate={(isoDate) => setWeekStart(startOfWeekMonday(isoDate))}
+            onSelectMeeting={setSelectedMeeting}
+          />
+          <MeetingDetailDialog
+            meeting={selectedMeeting}
+            readOnly
+            studentPath={
+              selectedMeeting ? `/mentors/${mentor.id}/students/${selectedMeeting.student_id}` : null
+            }
+            onOpenChange={(open) => {
+              if (!open) {
+                setSelectedMeeting(null)
+              }
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="history" className="space-y-3">

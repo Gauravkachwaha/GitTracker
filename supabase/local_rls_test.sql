@@ -1472,4 +1472,360 @@ END
 $$;
 RESET ROLE;
 
+-- Phase 9 meetings: organization-scoped writes, history, and admin read-only access.
+SET ROLE anon;
+DO $$
+BEGIN
+  BEGIN
+    PERFORM 1 FROM public.mentor_meetings;
+    RAISE EXCEPTION 'anon was able to read mentor_meetings';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+  BEGIN
+    PERFORM 1 FROM public.mentor_google_calendar_tokens;
+    RAISE EXCEPTION 'anon was able to read mentor_google_calendar_tokens';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', false);
+DO $$
+DECLARE
+  student_one uuid;
+  org_a uuid;
+  org_b uuid;
+  created public.mentor_meetings;
+  overlap public.mentor_meetings;
+  cancelled public.mentor_meetings;
+  meeting_count integer;
+  event_count integer;
+BEGIN
+  SELECT id INTO student_one FROM public.students WHERE github_username = 'assigned-one';
+  SELECT id INTO org_a FROM public.gsoc_organizations WHERE name = 'Org A';
+  SELECT id INTO org_b FROM public.gsoc_organizations WHERE name = 'Org B';
+
+  created := public.create_mentor_meeting(
+    student_one,
+    org_a,
+    '1:1 session with Assigned One',
+    timestamptz '2026-12-28 04:30:00+00',
+    timestamptz '2026-12-28 05:00:00+00',
+    'Asia/Kolkata',
+    'Discuss open pull requests.',
+    NULL
+  );
+
+  IF created.mentor_id <> public.current_mentor_id() OR created.status <> 'scheduled' THEN
+    RAISE EXCEPTION 'mentor could not create an organization-scoped meeting';
+  END IF;
+
+  BEGIN
+    overlap := public.create_mentor_meeting(
+      student_one,
+      org_a,
+      'Overlapping session',
+      timestamptz '2026-12-28 04:45:00+00',
+      timestamptz '2026-12-28 05:15:00+00',
+      'Asia/Kolkata',
+      NULL,
+      NULL
+    );
+    RAISE EXCEPTION 'overlapping meeting was created';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%overlapping meeting was created%' THEN
+        RAISE;
+      END IF;
+  END;
+
+  BEGIN
+    PERFORM public.create_mentor_meeting(
+      student_one,
+      org_b,
+      'Unassigned organization meeting',
+      timestamptz '2026-12-28 06:00:00+00',
+      timestamptz '2026-12-28 06:30:00+00',
+      'Asia/Kolkata',
+      NULL,
+      NULL
+    );
+    RAISE EXCEPTION 'mentor created a meeting for an unassigned organization';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%unassigned organization meeting%' THEN
+        RAISE;
+      END IF;
+  END;
+
+  BEGIN
+    INSERT INTO public.mentor_meetings (
+      mentor_id, student_id, organization_id, title, start_at, end_at
+    ) VALUES (
+      public.current_mentor_id(),
+      student_one,
+      org_a,
+      'Direct insert',
+      timestamptz '2026-12-28 07:00:00+00',
+      timestamptz '2026-12-28 07:30:00+00'
+    );
+    RAISE EXCEPTION 'mentor inserted a meeting row directly';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+
+  cancelled := public.cancel_mentor_meeting(created.id);
+  IF cancelled.status <> 'cancelled' OR cancelled.cancelled_at IS NULL THEN
+    RAISE EXCEPTION 'cancelling a meeting did not keep a cancelled history row';
+  END IF;
+
+  SELECT count(*) INTO meeting_count FROM public.mentor_meetings WHERE id = created.id;
+  IF meeting_count <> 1 THEN
+    RAISE EXCEPTION 'cancelled meeting was deleted';
+  END IF;
+
+  SELECT count(*) INTO event_count
+  FROM public.mentor_meeting_events
+  WHERE meeting_id = created.id;
+  IF event_count < 2 THEN
+    RAISE EXCEPTION 'meeting history did not record creation and cancellation';
+  END IF;
+
+  created := public.create_mentor_meeting(
+    student_one,
+    org_a,
+    'Replacement session',
+    timestamptz '2026-12-28 04:30:00+00',
+    timestamptz '2026-12-28 05:00:00+00',
+    'Asia/Kolkata',
+    NULL,
+    'https://meet.google.com/example-meet'
+  );
+  IF created.google_calendar_sync_status <> 'manual' THEN
+    RAISE EXCEPTION 'manual Meet URL was not stored';
+  END IF;
+
+  PERFORM public.set_mentor_default_meeting_url('https://meet.google.com/master-link');
+  IF (
+    SELECT default_meeting_url
+    FROM public.mentors
+    WHERE id = public.current_mentor_id()
+  ) <> 'https://meet.google.com/master-link' THEN
+    RAISE EXCEPTION 'mentor could not save a master meeting link';
+  END IF;
+
+  BEGIN
+    UPDATE public.mentors
+    SET default_meeting_url = 'https://meet.google.com/direct-write'
+    WHERE id = public.current_mentor_id();
+    IF FOUND THEN
+      RAISE EXCEPTION 'mentor updated the master meeting link directly';
+    END IF;
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+
+  created := public.create_mentor_meeting(
+    student_one,
+    org_a,
+    'Default link session',
+    timestamptz '2026-12-28 08:00:00+00',
+    timestamptz '2026-12-28 08:30:00+00',
+    'Asia/Kolkata',
+    NULL,
+    NULL
+  );
+  IF created.meeting_url <> 'https://meet.google.com/master-link'
+    OR created.google_calendar_sync_status <> 'manual' THEN
+    RAISE EXCEPTION 'new meeting did not use the master meeting link';
+  END IF;
+
+  created := public.create_mentor_meeting(
+    student_one,
+    NULL,
+    'All orgs session',
+    timestamptz '2026-12-28 09:00:00+00',
+    timestamptz '2026-12-28 09:30:00+00',
+    'Asia/Kolkata',
+    NULL,
+    NULL
+  );
+  IF created.organization_id IS NOT NULL THEN
+    RAISE EXCEPTION 'all orgs meeting stored an organization';
+  END IF;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555555', false);
+DO $$
+DECLARE
+  meeting_count integer;
+BEGIN
+  SELECT count(*) INTO meeting_count FROM public.mentor_meetings;
+  IF meeting_count <> 0 THEN
+    RAISE EXCEPTION 'another mentor could read private meetings';
+  END IF;
+
+  BEGIN
+    PERFORM public.cancel_mentor_meeting(
+      (SELECT id FROM public.mentor_meetings LIMIT 1)
+    );
+    RAISE EXCEPTION 'another mentor cancelled a meeting';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%another mentor cancelled%' THEN
+        RAISE;
+      END IF;
+    WHEN others THEN
+      NULL;
+  END;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+DO $$
+DECLARE
+  meeting_count integer;
+  student_one uuid;
+  org_a uuid;
+BEGIN
+  SELECT count(*) INTO meeting_count FROM public.mentor_meetings;
+  IF meeting_count < 2 THEN
+    RAISE EXCEPTION 'admin could not inspect mentor meetings';
+  END IF;
+
+  SELECT id INTO student_one FROM public.students WHERE github_username = 'assigned-one';
+  SELECT id INTO org_a FROM public.gsoc_organizations WHERE name = 'Org A';
+
+  BEGIN
+    PERFORM public.create_mentor_meeting(
+      student_one,
+      org_a,
+      'Admin created meeting',
+      timestamptz '2026-12-29 04:30:00+00',
+      timestamptz '2026-12-29 05:00:00+00',
+      'Asia/Kolkata',
+      NULL,
+      NULL
+    );
+    RAISE EXCEPTION 'admin created a meeting on behalf of a mentor';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%admin created a meeting%' THEN
+        RAISE;
+      END IF;
+  END;
+
+  BEGIN
+    UPDATE public.mentor_meetings SET title = 'Admin edit';
+    RAISE EXCEPTION 'admin updated a meeting row directly';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+
+  BEGIN
+    PERFORM public.set_mentor_default_meeting_url('https://meet.google.com/admin-link');
+    RAISE EXCEPTION 'admin saved a mentor master meeting link';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%admin saved a mentor master meeting link%' THEN
+        RAISE;
+      END IF;
+  END;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+DO $$
+DECLARE
+  org_a uuid;
+  mentor_one uuid;
+BEGIN
+  SELECT id INTO org_a FROM public.gsoc_organizations WHERE name = 'Org A';
+  SELECT id INTO mentor_one FROM public.mentors WHERE email = 'mentor@example.com';
+  PERFORM public.unassign_organization_from_mentor(org_a);
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', false);
+DO $$
+DECLARE
+  meeting_count integer;
+  student_one uuid;
+  org_a uuid;
+BEGIN
+  SELECT count(*) INTO meeting_count FROM public.mentor_meetings;
+  IF meeting_count < 2 THEN
+    RAISE EXCEPTION 'historical meetings disappeared after organization reassignment';
+  END IF;
+
+  SELECT id INTO student_one FROM public.students WHERE github_username = 'assigned-one';
+  SELECT id INTO org_a FROM public.gsoc_organizations WHERE name = 'Org A';
+
+  BEGIN
+    PERFORM public.create_mentor_meeting(
+      student_one,
+      org_a,
+      'Meeting after unassignment',
+      timestamptz '2026-12-30 04:30:00+00',
+      timestamptz '2026-12-30 05:00:00+00',
+      'Asia/Kolkata',
+      NULL,
+      NULL
+    );
+    RAISE EXCEPTION 'mentor created a meeting after organization unassignment';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%after organization unassignment%' THEN
+        RAISE;
+      END IF;
+  END;
+
+  BEGIN
+    PERFORM public.create_mentor_meeting(
+      student_one,
+      NULL,
+      'All orgs meeting after unassignment',
+      timestamptz '2026-12-30 09:00:00+00',
+      timestamptz '2026-12-30 09:30:00+00',
+      'Asia/Kolkata',
+      NULL,
+      NULL
+    );
+    RAISE EXCEPTION 'mentor created an all orgs meeting after organization unassignment';
+  EXCEPTION
+    WHEN raise_exception THEN
+      IF SQLERRM LIKE '%all orgs meeting after organization unassignment%' THEN
+        RAISE;
+      END IF;
+  END;
+END
+$$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+SELECT public.assign_organization_to_mentor(
+  (SELECT id FROM public.gsoc_organizations WHERE name = 'Org A'),
+  (SELECT id FROM public.mentors WHERE email = 'mentor@example.com')
+);
+RESET ROLE;
+
 SELECT 'rls checks passed' AS result;

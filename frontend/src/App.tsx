@@ -16,6 +16,7 @@ import { AdminsPage } from "@/pages/AdminsPage"
 import { AdminMentorStudentPage } from "@/pages/AdminMentorStudentPage"
 import { LoginPage } from "@/pages/LoginPage"
 import { MentorDetailPage } from "@/pages/MentorDetailPage"
+import { MentorCalendarPage } from "@/pages/MentorCalendarPage"
 import { MentorHomePage } from "@/pages/MentorHomePage"
 import { MentorOverviewPage } from "@/pages/MentorOverviewPage"
 import { MentorStudentPage } from "@/pages/MentorStudentPage"
@@ -93,6 +94,7 @@ export default function App() {
                 />
                 <Route path="/mentor/students" element={<MentorHomePage />} />
                 <Route path="/mentor/students/:studentId" element={<MentorStudentPage />} />
+                <Route path="/mentor/calendar" element={<MentorCalendarPage />} />
                 <Route path="/mentor/organizations" element={<OrganizationsPage mentorView />} />
                 <Route
                   path="/mentor/organizations/:organizationId"

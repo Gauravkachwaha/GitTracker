@@ -1,0 +1,4 @@
+# Local/project function settings. Hosted deploys still need --remote.
+
+[functions.mentor-google-calendar]
+verify_jwt = false

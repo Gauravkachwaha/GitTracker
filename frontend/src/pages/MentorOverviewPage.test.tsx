@@ -1,11 +1,18 @@
 import { render, screen } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { FilterProvider } from "@/hooks/FilterProvider"
+import { GsocModeProvider } from "@/hooks/GsocModeProvider"
 import { MentorOverviewPage } from "@/pages/MentorOverviewPage"
-import { loadMentorOrganizationDashboard } from "@/services/mentor-organization-workspace"
+import { listRecentActivity } from "@/services/activity"
+import { listCohorts } from "@/services/cohorts"
+import { listMentorOrganizationStudents } from "@/services/organizations"
+import { listRepositories } from "@/services/repositories"
+import { listLifetimeActivitySnapshots, listSnapshots } from "@/services/snapshots"
+import { listStudents } from "@/services/students"
 import type { AuthContextValue } from "@/types/auth"
+import type { StudentWithRelations } from "@/types/database"
 
 const useAuthMock = vi.fn<() => AuthContextValue>()
 
@@ -13,9 +20,44 @@ vi.mock("@/hooks/auth-context", () => ({
   useAuth: () => useAuthMock(),
 }))
 
-vi.mock("@/services/mentor-organization-workspace", () => ({
-  loadMentorOrganizationDashboard: vi.fn(),
-  mentorStudentPath: (studentId: string) => `/mentor/students/${studentId}`,
+vi.mock("@/services/students", () => ({
+  listStudents: vi.fn(),
+}))
+
+vi.mock("@/services/cohorts", () => ({
+  listCohorts: vi.fn(),
+}))
+
+vi.mock("@/services/repositories", () => ({
+  listRepositories: vi.fn(),
+}))
+
+vi.mock("@/services/snapshots", () => ({
+  listSnapshots: vi.fn(),
+  listLifetimeActivitySnapshots: vi.fn(),
+}))
+
+vi.mock("@/services/activity", () => ({
+  listRecentActivity: vi.fn(),
+}))
+
+vi.mock("@/services/organizations", () => ({
+  listMentorOrganizationStudents: vi.fn(),
+}))
+
+vi.mock("@/services/sync", () => ({
+  getLatestSyncRun: vi.fn(),
+  getLastSuccessfulSyncRun: vi.fn(),
+}))
+
+vi.mock("@/services/contributions", () => ({
+  listContributionRecords: vi.fn(),
+  listRepositoryScopedRecords: vi.fn(),
+}))
+
+vi.mock("@/services/gsoc-scope", () => ({
+  loadGsocClassification: vi.fn(),
+  scopedRepositoryIds: vi.fn(),
 }))
 
 function mentorAuth(): AuthContextValue {
@@ -40,297 +82,111 @@ function mentorAuth(): AuthContextValue {
   }
 }
 
-const emptyDashboard = {
-  students: [],
-  assignedStudentCount: 0,
-  assignedOrganizationCount: 0,
-  mergedPullRequestCount: 0,
-  organizationGroups: [],
-  openPullRequestCount: 0,
-  organizationCount: 0,
-  recentlyUpdatedStudents: [],
-  reviewSummary: {
-    openPullRequests: 0,
-    reviewedPullRequests: 0,
-    pendingPullRequests: 0,
-    completionPercent: null,
-  },
-  pendingReviews: [],
-  recentlyUpdatedRecords: [],
-  approachingGoals: [],
-  overdueGoals: [],
-  studentsNeedingCheckIn: [],
+function student(id: string, name: string, username: string): StudentWithRelations {
+  return {
+    id,
+    cohort_id: "cohort-1",
+    github_username: username,
+    github_user_id: 1,
+    full_name: name,
+    github_name: name,
+    avatar_url: null,
+    profile_url: `https://github.com/${username}`,
+    is_active: true,
+    enrolled_at: "2026-12-01T00:00:00.000Z",
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-01T00:00:00.000Z",
+    cohorts: { id: "cohort-1", name: "Alpha", is_active: true },
+    student_sync_states: {
+      student_id: id,
+      last_synced_at: "2026-12-20T02:00:00.000Z",
+      last_successful_sync_at: "2026-12-20T02:00:00.000Z",
+      status: "success",
+      error_message: null,
+      retry_count: 0,
+    },
+  }
+}
+
+function renderOverview() {
+  return render(
+    <MemoryRouter>
+      <FilterProvider>
+        <GsocModeProvider>
+          <MentorOverviewPage />
+        </GsocModeProvider>
+      </FilterProvider>
+    </MemoryRouter>,
+  )
 }
 
 describe("MentorOverviewPage", () => {
   beforeEach(() => {
     useAuthMock.mockReturnValue(mentorAuth())
-    vi.mocked(loadMentorOrganizationDashboard).mockResolvedValue(emptyDashboard)
-  })
-
-  it("shows the mentoring overview empty state", async () => {
-    render(
-      <MemoryRouter>
-        <MentorOverviewPage />
-      </MemoryRouter>,
-    )
-
-    expect(
-      await screen.findByText(
-        "You don't have any organizations assigned yet. Contact an administrator for organization allocation.",
-      ),
-    ).toBeInTheDocument()
-    expect(screen.queryByText("Overview")).not.toBeInTheDocument()
-    expect(screen.getByText("Quick activities")).toBeInTheDocument()
-    expect(screen.getByText("Review PRs, add goals and notes")).toBeInTheDocument()
-    expect(screen.queryByText("Goals approaching deadlines")).not.toBeInTheDocument()
-    expect(screen.getByText("Student health")).toBeInTheDocument()
-    expect(screen.queryByText("Cohort students")).not.toBeInTheDocument()
-    expect(
-      screen.queryByText("Assigned-organization reviews, goals, and recent mentoring notes."),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText("Awaiting review")).not.toBeInTheDocument()
-    expect(screen.queryByText("Organizations", { exact: true })).not.toBeInTheDocument()
-    expect(loadMentorOrganizationDashboard).toHaveBeenCalledWith("mentor-1")
-  })
-
-  it("shows assigned-organization reviews, goals, and check-in reminders", async () => {
-    vi.mocked(loadMentorOrganizationDashboard).mockResolvedValue({
-      ...emptyDashboard,
-      assignedStudentCount: 1,
-      assignedOrganizationCount: 1,
-      openPullRequestCount: 2,
-      mergedPullRequestCount: 1,
-      organizationCount: 1,
-      reviewSummary: {
-        openPullRequests: 2,
-        reviewedPullRequests: 1,
-        pendingPullRequests: 1,
-        completionPercent: 50,
+    vi.mocked(listCohorts).mockResolvedValue([
+      {
+        id: "cohort-1",
+        name: "Alpha",
+        start_date: "2026-12-01",
+        end_date: null,
+        is_active: true,
+        created_at: "2026-12-01T00:00:00.000Z",
+        updated_at: "2026-12-01T00:00:00.000Z",
       },
-      pendingReviews: [
-        {
-          pullRequestId: "pr-open",
-          studentId: "student-1",
-          studentName: "Ada Lovelace",
-          repository: "numpy/numpy",
-          number: 12,
-          title: "Open change",
-          htmlUrl: "https://github.com/numpy/numpy/pull/12",
-          createdAt: "2026-12-01T00:00:00.000Z",
-          openFor: "Open for 21 days",
-          organizationId: "org-1",
-        },
-      ],
-      recentlyUpdatedRecords: [
-        {
-          studentId: "student-1",
-          studentName: "Ada Lovelace",
-          updatedAt: "2026-12-20T10:00:00.000Z",
-        },
-      ],
-      approachingGoals: [
-        {
-          goalId: "goal-soon",
-          studentId: "student-1",
-          studentName: "Ada Lovelace",
-          title: "Finish docs follow-up",
-          dueDate: "2026-12-24",
-          status: "pending",
-          priority: "medium",
-          organizationId: "org-1",
-        },
-      ],
-      overdueGoals: [
-        {
-          goalId: "goal-late",
-          studentId: "student-1",
-          studentName: "Ada Lovelace",
-          title: "Open a second pull request",
-          dueDate: "2026-12-01",
-          status: "pending",
-          priority: "high",
-          organizationId: "org-1",
-        },
-      ],
-      studentsNeedingCheckIn: [
-        {
-          studentId: "student-1",
-          studentName: "Ada Lovelace",
-          lastNoteAt: null,
-        },
-      ],
-      recentlyUpdatedStudents: [
-        {
-          id: "student-1",
-          full_name: "Ada Lovelace",
-          github_username: "adalovelace",
-          github_name: null,
-          profile_url: "https://github.com/adalovelace",
-          avatar_url: null,
-          is_active: true,
-          cohort_id: "cohort-1",
-          cohorts: { id: "cohort-1", name: "Alpha" },
-          assigned_at: "2026-12-22T00:00:00.000Z",
-          assignment_id: "student-1",
-          stats: {
-            totalPullRequests: 4,
-            openPullRequests: 2,
-            mergedPullRequests: 1,
-            closedPullRequests: 1,
-            totalIssues: 0,
-            openIssues: 0,
-            closedIssues: 0,
-            totalCommits: 3,
-            organizationCount: 1,
-            lastActivityAt: "2026-12-20T00:00:00.000Z",
-          },
-          reviewedPullRequests: 1,
-          pendingPullRequests: 1,
-          openGoals: 2,
-          overdueGoals: 1,
-          noteCount: 1,
-          lastNoteAt: "2026-12-20T10:00:00.000Z",
-        },
-      ],
-      students: [
-        {
-          id: "student-1",
-          full_name: "Ada Lovelace",
-          github_username: "adalovelace",
-          github_name: null,
-          profile_url: "https://github.com/adalovelace",
-          avatar_url: null,
-          is_active: true,
-          cohort_id: "cohort-1",
-          cohorts: { id: "cohort-1", name: "Alpha" },
-          assigned_at: "2026-12-22T00:00:00.000Z",
-          assignment_id: "student-1",
-          stats: {
-            totalPullRequests: 4,
-            openPullRequests: 2,
-            mergedPullRequests: 1,
-            closedPullRequests: 1,
-            totalIssues: 0,
-            openIssues: 0,
-            closedIssues: 0,
-            totalCommits: 3,
-            organizationCount: 1,
-            lastActivityAt: "2026-12-20T00:00:00.000Z",
-          },
-          reviewedPullRequests: 1,
-          pendingPullRequests: 1,
-          openGoals: 2,
-          overdueGoals: 1,
-          noteCount: 1,
-          lastNoteAt: "2026-12-20T10:00:00.000Z",
-        },
-      ],
-    })
-
-    render(
-      <MemoryRouter>
-        <MentorOverviewPage />
-      </MemoryRouter>,
-    )
-
-    expect(await screen.findByText("50%")).toBeInTheDocument()
-    expect(screen.queryByText("Share of open pull requests marked reviewed")).not.toBeInTheDocument()
-    expect(screen.queryByText("Cohort students")).not.toBeInTheDocument()
-    expect(
-      screen.queryByText("Assigned-organization reviews, goals, and recent mentoring notes."),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText("Awaiting review")).not.toBeInTheDocument()
-    expect(screen.queryByText("Organizations", { exact: true })).not.toBeInTheDocument()
-    expect(screen.queryByText("Overview")).not.toBeInTheDocument()
-    expect(screen.getByText("Quick activities")).toBeInTheDocument()
-    expect(screen.getByText("Student health")).toBeInTheDocument()
-    expect(screen.getByText("Assigned organizations")).toBeInTheDocument()
-    expect(
-      screen.getByText("Assigned organizations").compareDocumentPosition(screen.getByText("Quick activities")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      screen.getByText("Quick activities").compareDocumentPosition(screen.getByText("Review PRs, add goals and notes")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      screen.getByText("Review PRs, add goals and notes").compareDocumentPosition(screen.getByText("Student health")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      screen.getByText("Student health").compareDocumentPosition(screen.getByText("Students to check in with")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(screen.queryByText("Pending PR Reviews")).not.toBeInTheDocument()
-    expect(screen.queryByText("Review PRs", { exact: true })).not.toBeInTheDocument()
-    expect(screen.getByText("Review PRs, add goals and notes")).toBeInTheDocument()
-    expect(screen.getByText("1 pull request")).toBeInTheDocument()
-    expect(
-      screen.getAllByRole("link", { name: "Ada Lovelace" }).some((link) => link.getAttribute("href") === "/mentor/students/student-1"),
-    ).toBe(true)
-    expect(screen.queryByRole("link", { name: /Open change/ })).not.toBeInTheDocument()
-    expect(screen.getByText("Recently updated student records")).toBeInTheDocument()
-    expect(screen.queryByText("Latest note or goal changes for assigned students.")).not.toBeInTheDocument()
-    expect(screen.queryByText("Recently updated students")).not.toBeInTheDocument()
-    expect(screen.queryByText("Ordered by the latest stored GitHub activity.")).not.toBeInTheDocument()
-    expect(screen.getByText("Students to check in with")).toBeInTheDocument()
-    expect(screen.queryByText(/This is a reminder to check in, not a performance judgment/)).not.toBeInTheDocument()
-    expect(screen.queryByText("Goals approaching deadlines")).not.toBeInTheDocument()
-    expect(screen.queryByText("Open goals that are overdue or due within the next 7 days.")).not.toBeInTheDocument()
-    expect(screen.queryByText("Overdue goals")).not.toBeInTheDocument()
-    expect(screen.queryByText("Open goals whose due date has passed.")).not.toBeInTheDocument()
-    expect(screen.queryByText("No open goals are overdue.")).not.toBeInTheDocument()
-    expect(screen.queryByText(/Overdue 2026-12-01/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Due 2026-12-24/)).not.toBeInTheDocument()
-    expect(screen.queryByRole("link", { name: /Finish docs follow-up/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole("link", { name: /Open a second pull request/ })).not.toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "My Students" })).toHaveAttribute("href", "/mentor/students")
-    expect(screen.queryByRole("button", { name: "Expand" })).not.toBeInTheDocument()
+    ])
+    vi.mocked(listRepositories).mockResolvedValue([])
+    vi.mocked(listSnapshots).mockResolvedValue([
+      {
+        id: "snap-1",
+        student_id: "student-1",
+        date: "2026-12-20",
+        prs_created: 4,
+        prs_merged: 1,
+        prs_closed: 1,
+        issues_created: 0,
+        issues_closed: 0,
+        commits: 3,
+        reviews_given: 0,
+        reviews_received: 0,
+        total_activity: 7,
+      },
+    ])
+    vi.mocked(listLifetimeActivitySnapshots).mockResolvedValue([])
+    vi.mocked(listRecentActivity).mockResolvedValue([])
+    vi.mocked(listStudents).mockResolvedValue([
+      student("student-1", "Ada Lovelace", "adalovelace"),
+      student("student-2", "Grace Hopper", "ghopper"),
+    ])
+    vi.mocked(listMentorOrganizationStudents).mockResolvedValue([
+      {
+        mentor_id: "mentor-1",
+        organization_id: "org-1",
+        organization_name: "FOSSASIA",
+        student_id: "student-1",
+        open_pull_requests: 2,
+        merged_pull_requests: 1,
+        closed_pull_requests: 1,
+        last_activity_at: "2026-12-20T00:00:00.000Z",
+      },
+    ])
   })
 
-  it("shows three review students until Expand is clicked", async () => {
-    vi.mocked(loadMentorOrganizationDashboard).mockResolvedValue({
-      ...emptyDashboard,
-      assignedStudentCount: 4,
-      assignedOrganizationCount: 1,
-      pendingReviews: [
-        pendingReview("student-1", "Ada Lovelace", "pr-1"),
-        pendingReview("student-2", "Alan Turing", "pr-2"),
-        pendingReview("student-3", "Grace Hopper", "pr-3"),
-        pendingReview("student-4", "Katherine Johnson", "pr-4"),
-      ],
-    })
+  it("uses the admin dashboard layout for the mentor's students only", async () => {
+    renderOverview()
 
-    render(
-      <MemoryRouter>
-        <MentorOverviewPage />
-      </MemoryRouter>,
-    )
-
-    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument()
-    expect(screen.getByText("Grace Hopper")).toBeInTheDocument()
-    expect(screen.queryByText("Katherine Johnson")).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole("button", { name: "Expand" }))
-    expect(screen.getByText("Katherine Johnson")).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole("button", { name: "Show less" }))
-    expect(screen.queryByText("Katherine Johnson")).not.toBeInTheDocument()
+    expect(await screen.findByText("Total enrolled students")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument()
+    expect(screen.getByText("Monitor publicly observable GitHub contributions for your students.")).toBeInTheDocument()
+    expect(screen.getByText("Student activity overview")).toBeInTheDocument()
+    expect(screen.getByText("Recent activity")).toBeInTheDocument()
+    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument()
+    expect(screen.queryByText("Grace Hopper")).not.toBeInTheDocument()
+    expect(screen.queryByText("Quick activities")).not.toBeInTheDocument()
+    expect(screen.queryByText("Student health")).not.toBeInTheDocument()
+    expect(screen.queryByText("Synchronization health")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Export student summaries" })).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "adalovelace" })).toHaveAttribute("href", "/mentor/students/student-1")
+    expect(listMentorOrganizationStudents).toHaveBeenCalledWith("mentor-1")
+    expect(listSnapshots).toHaveBeenCalledWith(expect.objectContaining({ studentIds: ["student-1"] }))
   })
 })
-
-function pendingReview(studentId: string, studentName: string, pullRequestId: string) {
-  return {
-    pullRequestId,
-    studentId,
-    studentName,
-    repository: "numpy/numpy",
-    number: 12,
-    title: "Open change",
-    htmlUrl: "https://github.com/numpy/numpy/pull/12",
-    createdAt: "2026-12-01T00:00:00.000Z",
-    openFor: "Open for 21 days",
-    organizationId: "org-1",
-  }
-}

@@ -140,9 +140,18 @@ export function MentorStudentPage() {
               : `Student profile for ${workspace.organizationName || "this organization"}, with activity, pull request reviews, goals, and notes.`
           }
         />
-        <Button variant="outline" asChild>
-          <Link to="/mentor/students">Back to My Students</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {writeOrganizationId ? (
+            <Button variant="outline" asChild>
+              <Link to={`/mentor/calendar?student=${workspace.student.id}&organization=${writeOrganizationId}`}>
+                Schedule meeting
+              </Link>
+            </Button>
+          ) : null}
+          <Button variant="outline" asChild>
+            <Link to="/mentor/students">Back to My Students</Link>
+          </Button>
+        </div>
       </div>
 
       {showOrgFilters ? (

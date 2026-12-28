@@ -244,4 +244,47 @@ describe("RLS-protected data access", () => {
     expect(migration).not.toContain("DROP TABLE public.mentor_students")
     expect(migration).toContain("Only administrators can assign organizations to mentors")
   })
+
+  it("keeps mentor meetings organization-scoped and admin read-only", () => {
+    const migration = readFileSync(
+      path.join(repoRoot, "supabase/migrations/20261226120000_phase9_mentor_meetings.sql"),
+      "utf8",
+    )
+    expect(migration).toContain("CREATE TABLE public.mentor_meetings")
+    expect(migration).toContain("CREATE TABLE public.mentor_meeting_events")
+    expect(migration).toContain("CREATE TABLE public.mentor_google_calendar_tokens")
+    expect(migration).toContain("mentor_meetings_no_overlap")
+    expect(migration).toContain("create_mentor_meeting")
+    expect(migration).toContain("cancel_mentor_meeting")
+    expect(migration).toContain("complete_mentor_meeting")
+    expect(migration).toContain("public.is_mentor_organization_student")
+    expect(migration).toContain("GRANT SELECT ON TABLE public.mentor_meetings TO authenticated")
+    expect(migration).toContain("REVOKE ALL ON TABLE public.mentor_google_calendar_tokens FROM anon, authenticated, PUBLIC")
+    expect(migration).not.toContain("GRANT INSERT ON TABLE public.mentor_meetings")
+    expect(migration).not.toContain("GRANT UPDATE ON TABLE public.mentor_meetings")
+    expect(migration).not.toContain("mentor_meetings_admin_insert")
+    expect(migration).not.toContain("mentor_meetings_admin_update")
+  })
+
+  it("lets mentors save a master meeting link through an RPC", () => {
+    const migration = readFileSync(
+      path.join(repoRoot, "supabase/migrations/20261226180000_mentor_default_meeting_url.sql"),
+      "utf8",
+    )
+    expect(migration).toContain("ADD COLUMN default_meeting_url")
+    expect(migration).toContain("set_mentor_default_meeting_url")
+    expect(migration).toContain("Only an active mentor can save a master meeting link")
+    expect(migration).toContain("GRANT EXECUTE ON FUNCTION public.set_mentor_default_meeting_url(text) TO authenticated")
+    expect(migration).toContain("SELECT default_meeting_url")
+  })
+
+  it("lets mentor meetings cover all assigned organizations", () => {
+    const migration = readFileSync(
+      path.join(repoRoot, "supabase/migrations/20261226200000_mentor_meeting_all_orgs.sql"),
+      "utf8",
+    )
+    expect(migration).toContain("ALTER COLUMN organization_id DROP NOT NULL")
+    expect(migration).toContain("public.is_assigned_student(p_student_id)")
+    expect(migration).toContain("require_mentor_meeting_write")
+  })
 })

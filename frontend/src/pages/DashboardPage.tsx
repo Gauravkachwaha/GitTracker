@@ -25,6 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useAuth } from "@/hooks/auth-context"
 import { useFilters } from "@/hooks/filter-context"
 import { useGsocMode } from "@/hooks/gsoc-mode-context"
 import { useAsync } from "@/hooks/useAsync"
@@ -53,6 +54,7 @@ import { listCohorts } from "@/services/cohorts"
 import { listContributionRecords, listRepositoryScopedRecords } from "@/services/contributions"
 import { loadGsocClassification, scopedRepositoryIds } from "@/services/gsoc-scope"
 import { listRepositories } from "@/services/repositories"
+import { listMentorOrganizationStudents } from "@/services/organizations"
 import { listLifetimeActivitySnapshots, listSnapshots } from "@/services/snapshots"
 import { listStudents } from "@/services/students"
 import { formatSyncDuration } from "@/lib/sync"
@@ -72,6 +74,7 @@ export function DashboardPage({
   studentsListPath = "/students",
 }: DashboardPageProps) {
   const navigate = useNavigate()
+  const { mentor } = useAuth()
   const { filters } = useFilters()
   const { gsocMode } = useGsocMode()
   const isMentorView = audience === "mentor"
@@ -83,15 +86,18 @@ export function DashboardPage({
   const [studentPage, setStudentPage] = useState(1)
   const [activityPage, setActivityPage] = useState(1)
 
-  const queryKey = JSON.stringify({ filters, gsocMode })
+  const queryKey = JSON.stringify({ filters, gsocMode, mentorId: mentor?.id ?? null })
   const state = useAsync(async () => {
-    const [cohorts, students, repositories, latestSync, lastSuccessfulSync] = await Promise.all([
+    const [cohorts, allStudents, repositories, latestSync, lastSuccessfulSync, membership] = await Promise.all([
       listCohorts(),
       listStudents(),
       listRepositories(),
       isMentorView ? Promise.resolve(null) : getLatestSyncRun(),
       isMentorView ? Promise.resolve(null) : getLastSuccessfulSyncRun(),
+      isMentorView && mentor?.id ? listMentorOrganizationStudents(mentor.id) : Promise.resolve([]),
     ])
+    const mentorStudentIds = new Set(membership.map((row) => row.student_id))
+    const students = isMentorView ? allStudents.filter((student) => mentorStudentIds.has(student.id)) : allStudents
     const scoped = scopedStudents(students, filters)
     const studentIds = scoped.map((student) => student.id)
     const classification = gsocMode ? await loadGsocClassification() : null
@@ -240,11 +246,6 @@ export function DashboardPage({
   }
 
   const { data } = state
-  const unsyncedCount = data.scoped.filter(
-    (student) => !student.student_sync_states || !(Array.isArray(student.student_sync_states)
-      ? student.student_sync_states[0]?.last_successful_sync_at
-      : student.student_sync_states.last_successful_sync_at),
-  ).length
   const gsocActiveStudents =
     data.gsocMode && data.records
       ? studentsWithActivity(buildStudentActivityRowsFromRecords(data.scoped, data.records))
@@ -308,10 +309,10 @@ export function DashboardPage({
       <PageHeader
         title={isMentorView ? "Overview" : "Dashboard"}
         description={
-          isMentorView
-            ? "Read-only cohort contribution activity. Mentors cannot change student records from this page."
-            : data.gsocMode
-              ? "GSoC mode shows activity in registered repositories and in every stored repository of a verified GitHub owner."
+          data.gsocMode
+            ? "GSoC mode shows activity in registered repositories and in every stored repository of a verified GitHub owner."
+            : isMentorView
+              ? "Monitor publicly observable GitHub contributions for your students."
               : "Monitor publicly observable GitHub contributions for all enrolled students."
         }
         actions={
@@ -336,8 +337,12 @@ export function DashboardPage({
 
       {data.students.length === 0 ? (
         <EmptyState
-          title="No students enrolled"
-          description="Add students before contribution analytics can be calculated."
+          title={isMentorView ? "No students yet" : "No students enrolled"}
+          description={
+            isMentorView
+              ? "Students appear here when they have contribution activity in an organization assigned to you."
+              : "Add students before contribution analytics can be calculated."
+          }
           actionLabel={isMentorView ? "View students" : "Manage students"}
           onAction={() => navigate(studentsListPath)}
         />
@@ -348,17 +353,6 @@ export function DashboardPage({
           title="No students in this cohort"
           description="The selected cohort has no enrolled students, or the student filter excluded everyone."
         />
-      ) : null}
-
-      {unsyncedCount > 0 ? (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Synchronization coverage</CardTitle>
-            <CardDescription>
-              {unsyncedCount} student{unsyncedCount === 1 ? "" : "s"} in the current scope have not completed a successful GitHub sync. Missing data is shown as unsynchronized, not as zero activity.
-            </CardDescription>
-          </CardHeader>
-        </Card>
       ) : null}
 
       <MetricCards items={metrics} />
@@ -634,7 +628,7 @@ export function DashboardPage({
           <CardHeader>
             <CardTitle>Synchronization health</CardTitle>
             <CardDescription>
-              Daily collection runs at 02:00 AM IST. Open the synchronization page for history, failed students, and manual retry instructions.
+              Daily collection runs at 02:00 IST. Open the synchronization page for history, failed students, and manual retry instructions.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
